@@ -3,5 +3,5 @@
   "appCheckName": "^deploy$",
   "serverPath": "gas/Code.gs",
   "serverCheck": "deployer",
-  "deployerUrl": ""
+  "deployerUrl": "https://script.google.com/macros/s/AKfycbzSjVbr0poyukrsrnvs5xhEbOKmfrnmoseqw_MRt9xL0Gkah57yUgnf4B4jFyjJBdu5jA/exec"
 }

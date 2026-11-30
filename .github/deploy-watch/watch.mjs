@@ -103,7 +103,31 @@ async function telegram(text) {
   return true;
 }
 
+// 정기 점검 모드(MODE=health, moneytrail의 deployer-health.yml이 2시간마다 실행): 배포기 정기 실행이 멈췄는지 보고,
+// 멈췄으면 깨운 뒤 텔레그램으로 알린다. 정상이면 조용히 끝(수동 실행 때만 "정상" 알림).
+async function health() {
+  if (!CFG.deployerUrl) { console.log('배포기 주소 없음'); process.exit(1); }
+  const j = await getJson(CFG.deployerUrl + '?action=status').catch(() => null);
+  const st = j && j.status;
+  let text = null, bad = false;
+  if (!st) { bad = true; text = '❌ [배포기 점검] 배포기 웹앱이 응답하지 않아요. Claude에게 "배포기 점검 실패"라고 이 메시지를 보내 주세요.'; }
+  else if (st.minutesSinceLastRun == null || st.minutesSinceLastRun > 20) {
+    const k = await getJson(CFG.deployerUrl + '?action=kick').catch(() => null);
+    const after = k && k.status ? k.status.minutesSinceLastRun : null;
+    bad = !(k && k.ran);
+    text = `${bad ? '❌' : '🔧'} [배포기 점검] 정기 실행이 ${st.minutesSinceLastRun ?? '?'}분째 멈춰 있었어요 → ` +
+      (k && k.ran ? `깨워서 다시 돌렸어요${k.reinstalledTriggers ? '(트리거 다시 설치함)' : ''}. 하실 일 없음.` : '깨우기에 실패했어요. Claude에게 "배포기 점검 실패"라고 이 메시지를 보내 주세요.') +
+      (k && k.errors && k.errors.length ? '\n오류: ' + k.errors.join(' / ').slice(0, 300) : '') + (after != null ? `\n(지금 마지막 실행: ${after}분 전)` : '');
+  } else if (env.MANUAL === 'true') {
+    text = `✅ [배포기 점검] 정상 — 마지막 정기 실행 ${st.minutesSinceLastRun}분 전 · 트리거 ${(st.triggers || []).join(', ')}`;
+  }
+  console.log(text || `정상(마지막 실행 ${st.minutesSinceLastRun}분 전) — 알림 생략`);
+  if (text) { const sent = await telegram(text); if (!sent) bad = true; }
+  if (bad) process.exit(1);
+}
+
 (async () => {
+  if (env.MODE === 'health') return health();
   if (!BEFORE || /^0+$/.test(BEFORE)) BEFORE = `${AFTER}^`;
   let files = [];
   try { files = sh(`git diff --name-only ${BEFORE} ${AFTER}`).split('\n').filter(Boolean); } catch { files = []; }
