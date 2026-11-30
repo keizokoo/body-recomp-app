@@ -657,7 +657,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-11-23-a (걸음수 카드: 오늘(집계 중) 값을 평균·그래프 현재값에서 분리, 이상치 배지(직전14일 중앙값의 50%↓), 차트 y축 0 밑 음수 방지, 정수 표시. 주간 근력: 헬스·PT는 진한 코랄, 홈트는 연한 코랄+점선+세트 수로 색 구분, 헤더에 근력/목표 코랄 칩·홈트 진행바 추가, 턱걸이 칩 삭제(상세는 요일 칸 클릭). 이전 빌드 내용은 설정 탭 "전체 변경 이력" 참고)';
+const APP_BUILD_VERSION = '2026-11-30-a (홈트 운동일 인정 조건 강화: "서로 다른 2일"이 "그날 유효 세트 3세트 이상인 날 2일"로 바뀜 — 하루에 몰아 채우고 다른 날 1세트만 해도 인정되던 허점 차단, 단계 값(6세트=0.5회·12세트=1회)·홈트 상한 1회는 그대로. Code.gs 2026-11-30과 짝. 이전 빌드 내용은 설정 탭 "전체 변경 이력" 참고)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -710,6 +710,9 @@ function pullWeekBonus_(dates){ return pullWeekInfo_(dates).bonus; }
 // 단계안(정희님 확정 2026-11-22): 유효 세트 6개↑·운동일 2일↑=근력 +0.5회, 12개↑=+1회, 그 외 0(홈트 상한 1회).
 const HOME_WEEK_MIN_DAYS_ = 2, HOME_WEEK_SETS_TIER1_ = 6, HOME_WEEK_SETS_TIER2_ = 12;
 const HOME_WEEK_TIER1_VALUE_ = 0.5, HOME_WEEK_TIER2_VALUE_ = 1;
+// [2026-11-30] 하루에 몰아서 채우고 다른 날 1세트만 해도 "서로 다른 2일"로 인정되던 허점을 막기 위해,
+// 그날 유효 세트가 이 값 이상인 날만 "일수"로 센다(정희님 확정). 서버 Code.gs WS_HOME_DAY_MIN_SETS_와 같다.
+const HOME_DAY_MIN_SETS_ = 3;
 function entryHasAnyRir_(w){
   return !!w && Array.isArray(w.exercises) && w.exercises.some(ex => Array.isArray(ex && ex.sets) && ex.sets.some(st => st && st.rir!==null && st.rir!==undefined && st.rir!==''));
 }
@@ -753,13 +756,14 @@ function isGymDay_(w){
   if(Array.isArray(w.exercises) && w.exercises.length>0) return true;
   return !isNaN(dur) && dur>=30;
 }
-/** 주간 판정: excludeDates(이미 PT·헬스장으로 근력 1회를 받은 날짜)는 홈트 운동일에서 제외(같은 날 중복 인정 금지) */
+/** 주간 판정: excludeDates(이미 PT·헬스장으로 근력 1회를 받은 날짜)는 홈트 운동일에서 제외(같은 날 중복 인정 금지).
+ * [2026-11-30] "일수"는 그날 유효 세트가 HOME_DAY_MIN_SETS_(3) 이상인 날만 센다(세트 합계도 그 날짜만). */
 function homeWeekInfo_(workouts, dates, excludeDates){
   const byDate = {};
   workouts.filter(w => w.date && dates.includes(String(w.date).slice(0,10))).forEach(w => {
     const v = homeValidSetsForEntry_(w); if(v) byDate[w.date] = (byDate[w.date]||0) + v;
   });
-  const ds = Object.keys(byDate).filter(d => byDate[d]>0 && !excludeDates.has(d));
+  const ds = Object.keys(byDate).filter(d => byDate[d]>=HOME_DAY_MIN_SETS_ && !excludeDates.has(d));
   const sets = ds.reduce((s,d)=>s+byDate[d],0);
   let tier = 0;
   if(ds.length >= HOME_WEEK_MIN_DAYS_){
@@ -1984,6 +1988,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-11-30-a','홈트(맨몸·밴드·턱걸이 등) 운동일 인정 조건 강화(정희님 확정). 기존 "서로 다른 2일 이상"을 "그날 유효 세트가 3세트 이상인 날이 2일 이상"으로 바꿈 — 하루에 몰아서 채우고 다른 날 1세트만 해도 2일로 인정되던 허점을 막음. 유효 세트 정의(정상 반복 5회↑·RIR 0~4)·단계 값(6세트=근력+0.5회, 12세트=+1회)·홈트 주 상한 1회·합산 상한 2회는 그대로. Code.gs computeWeeklyScore_·스킬 calc.py도 같은 기준으로 함께 수정(세 곳 결과 일치 확인). 최근 8주 실제 기록 점검 결과 이번 변경으로 점수가 내려가는 주는 없음.'],
   ['2026-11-23-a','걸음수 카드: 오늘(집계 중) 값을 "최근 7일 평균"·차트 "현재값"에서 빼고 별도로 표시(식단 탭과 같은 방식), 걸음수를 소수점 없이 1,000단위로 표시, 직전 14일 중앙값의 50% 이하인 날은 이상치(◇)로 표시만(평균·점수는 그대로 포함). 모든 차트의 y축이 0 밑 음수로 그려지던 공통 버그 수정. 주간 근력/유산소 실적: 헬스·PT 근력은 진한 코랄, 홈트(맨몸·밴드 등)는 연한 코랄+점선 테두리+그날 유효 세트 수로 색부터 구분, 헤더에 "근력 N/목표2"(코랄 칩)·"헬스·PT x+홈트 y"(회색 칩)·홈트 유효 세트 진행바 추가, 요일 칸의 턱걸이 개별 칩·합계 칩은 삭제(세트·RIR 상세는 요일 칸 클릭으로 계속 조회)'],
   ['2026-11-22-d','Work Out 탭 근력/홈트 불일치 수정 — 보조운동(턱걸이) 뺀 목록으로 홈트를 집계해 서버보다 낮게 보이던 버그(예: 근력 1→1.5회). 주간 실적 줄·요일 칸("홈트" 표시)·스마트 인사이트·턱걸이 카드 문구를 홈트 전체 합산 기준으로 정리, 대시보드 주간 점수 카드 날짜가 하루 당겨 보이던 것도 수정'],
   ['2026-11-22-c','주간 근력 점수: 홈트(맨몸·밴드·턱걸이 등)만 유효 세트(정상 반복 5회↑·RIR 0~4)+운동일 기준 단계 인정(6세트·2일=0.5회, 12세트=1회)으로 바꿈. PT·헬스장은 기존 규칙 그대로(과거 점수 안 바뀜)'],

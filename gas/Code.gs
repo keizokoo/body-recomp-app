@@ -1,6 +1,12 @@
 /**
  * 바디 리컴포지션 앱 - 클라우드 동기화 백엔드
  *
+ * [2026-11-30 수정] 홈트 운동일 인정 조건 강화(정희님 확정): 기존 wsHomeWeek_의 "서로 다른 2일 이상"을
+ *    "그날 유효 세트가 WS_HOME_DAY_MIN_SETS_(3) 이상인 날이 2일 이상"으로 바꿈 — 하루에 몰아서 채우고
+ *    다른 날 1세트만 해도 2일로 인정되던 허점 차단. 유효 세트 정의(5회↑·RIR 0~4)·단계 값(6세트=0.5회,
+ *    12세트=1회)·홈트 상한 1회·전체 상한 2회·PT·헬스장 기존 규칙은 그대로. 앱 index.html 2026-11-30-a·
+ *    스킬 calc.py와 짝. 최근 8주 실제 기록(Google 시트 Workouts) 점검 결과 이번 변경으로 점수가 내려가는
+ *    주는 없음(11/16~22주 홈트 6세트·0.5회 그대로).
  * [2026-11-22e 수정] WeeklyScore 시트의 weekEnd가 대시보드에 하루 전(예: 11/22주인데 "~11/21")으로
  *    보이던 원인 확인·수정(점수 계산·시트 구조 변경 없음). weekEnd는 서버에서 항상 "yyyy-MM-dd" 문자열로
  *    만들지만, 시트에 쓰면 날짜 칼럼으로 자동 인식돼 Date로 저장되고, 다음에 읽을 때 그 Date를 그대로
@@ -142,7 +148,7 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-11-22e'; // [2026-11-22e] WeeklyScore weekEnd가 Date로 저장돼 하루 전으로 보이던 직렬화 버그 수정(rowsToObjects_ DATE_ONLY_COLS_). 이전: 홈트 근력 판정 새 기준 + 텔레그램 인바디 메시지 "📊분석요약" 개편
+const CODE_VERSION_ = '2026-11-30'; // [2026-11-30] 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화(wsHomeWeek_). 이전: WeeklyScore weekEnd 직렬화 버그 수정 + 홈트 근력 판정 새 기준
 // [2026-11-22b] 텔레그램 인바디 메시지 "📊분석요약" 개편(결론/근거1/근거2/안전지표/오늘), 점수 공식·칼로리 밴드·MA7 산식·시트 구조 변경 없음
 // [2026-11-22] 채팅 분석용 ?brief=1&date=·?reports=1 읽기 전용 조회 추가, 점수 공식·시트 구조 변경 없음
 // [2026-11-21 버전] 텔레그램 일일요약·인바디분석 메시지 개선 2차(표시 구조·문구만 변경, 점수 공식·칼로리 밴드·MA7 산식·시트 구조 변경 없음)
@@ -1754,7 +1760,7 @@ function saveDailyScore_(ss, r, status){
 //  유산소일: part가 정확히 '유산소' AND (30분 이상 OR 3km 이상)(심박은 참고만). 칼로리 밴드 1,900~2,200(2026-11-07b). 칼로리 평균은 오늘(진행 중)을 제외한다(그 주 다른 날이 없으면 오늘 포함).
 //  공식 사본: 채팅 점검 때 같은 값으로 재현 가능(2026-11-07 시트 기준 6주 백테스트 일치).
 // =====================================================================================
-const WEEKLY_SCORE_VERSION_ = '2026-11-22c'; // 홈트 유효 세트 단계안(6세트·2일=0.5회, 12세트=1회) 반영 — 과거 주는 세트별 RIR 기록이 없어 숫자는 그대로, gymDays/homeDays 등 새 열만 채워짐
+const WEEKLY_SCORE_VERSION_ = '2026-11-30'; // 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화 — 과거 주 자동 재계산(최근 8주 점검 결과 변하는 주는 없었음, 그 이전 주는 세트별 RIR 기록이 없어 영향 없음)
 const WEEKLY_SCORE_START_ = '2026-09-28';                      // 이 주(월요일)부터 계산
 const WEEKLY_SCORE_SKIP_ = {'2026-10-12': '장염 회복주 — 점수 산출 안 함(참고값만)'}; // 정희님이 확정한 질병·회복주
 const WS_KCAL_LOW_ = 1900, WS_KCAL_HIGH_ = 2200, WS_KCAL_ZERO_GAP_ = 300, WS_PROTEIN_MIN_ = 120;
@@ -1800,6 +1806,9 @@ function wsIsStrength_(w){
 const WS_HOME_SET_MIN_REPS_ = 5, WS_HOME_RIR_MAX_ = 4;
 const WS_HOME_WEEK_MIN_DAYS_ = 2, WS_HOME_WEEK_SETS_TIER1_ = 6, WS_HOME_WEEK_SETS_TIER2_ = 12;
 const WS_HOME_WEEK_TIER1_VALUE_ = 0.5, WS_HOME_WEEK_TIER2_VALUE_ = 1;
+// [2026-11-30] 하루에 몰아서 채우고 다른 날 1세트만 해도 "서로 다른 2일"로 인정되던 허점을 막기 위해,
+// 그날 유효 세트가 이 값 이상인 날만 "일수"로 센다(정희님 확정). 세트 합계(sets)도 그 날짜만 더한다.
+const WS_HOME_DAY_MIN_SETS_ = 3;
 /** 이 기록을 홈트 규칙으로 볼지: place가 있으면 그 값을 그대로 따르고(gym·pt는 항상 기존 규칙), 없으면
  * 세트별 RIR이 하나라도 실제 기록돼 있는 경우만 홈트로 본다(기존 PT·헬스장 기록엔 RIR이 없어 영향 없음). */
 function wsIsHomeTierEntry_(w){
@@ -1834,9 +1843,10 @@ function wsHomeValidSetsForEntry_(w){
   return n;
 }
 /** 주간 판정: byDate = {날짜: 유효 세트 수}, excludeDates = 이미 PT·헬스장으로 근력 1회를 받은 날짜 집합
- * (같은 날 PT와 홈트가 함께 있으면 그 날은 PT만 인정 — 홈트 운동일 집계에서 제외). */
+ * (같은 날 PT와 홈트가 함께 있으면 그 날은 PT만 인정 — 홈트 운동일 집계에서 제외).
+ * [2026-11-30] "일수"는 그날 유효 세트가 WS_HOME_DAY_MIN_SETS_(3) 이상인 날만 센다(세트 합계도 그 날짜만). */
 function wsHomeWeek_(byDate, excludeDates){
-  const dates = Object.keys(byDate).filter(d => byDate[d] > 0 && !excludeDates[d]);
+  const dates = Object.keys(byDate).filter(d => byDate[d] >= WS_HOME_DAY_MIN_SETS_ && !excludeDates[d]);
   const sets = dates.reduce((s, d) => s + byDate[d], 0);
   let tier = 0;
   if(dates.length >= WS_HOME_WEEK_MIN_DAYS_){
