@@ -1,0 +1,7 @@
+{
+  "app": "바디리컴포지션",
+  "appCheckName": "^deploy$",
+  "serverPath": "gas/Code.gs",
+  "serverCheck": "deployer",
+  "deployerUrl": ""
+}
