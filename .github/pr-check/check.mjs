@@ -2,8 +2,8 @@
 /**
  * PR 자동 검사 (제안서 5번, 2026-11-15 도입)
  * - 스크립트 문법, 화면에 없는 id 참조(새로 생긴 것만), 버전 올렸는지, 토큰처럼 보이는 문자열이 새로 생겼는지 확인.
- * - 첫 2주는 "경고만"(정희님 지시) — 이 스크립트는 문제를 찾아도 항상 종료코드 0으로 끝나고, 결과는 PR의
- *   Job Summary(Checks 탭)에 보기 쉽게 남긴다. 병합을 막지 않는다.
+ * - 11-15~12-02는 "경고만" 시범. 2026-12-03부터 정희님 결정 (나): 문법 오류·계산 기준값 불일치는 실패로 끝내 병합을 막는다
+ *   (그 외는 여전히 경고만). 결과는 PR의 Job Summary(Checks 탭)에 보기 쉽게 남긴다.
  * - 2주 뒤 정말 막고 싶은 항목이 생기면, 그 항목만 `process.exitCode = 1`로 바꾸면 된다(아래 FAIL_ON 참고).
  * - [2026-12-03] 저장소 맨 위 폴더에서 실행해야 한다(`node .github/pr-check/check.mjs`). 11-15~12-03에는 워크플로가
  *   .github/pr-check 폴더 안에서 실행해 index.html 등을 못 찾고 1~4번 검사를 조용히 건너뛰고 있었다(토큰 줄만 남음).
@@ -22,6 +22,7 @@ process.chdir(new URL('../../', import.meta.url).pathname); // 저장소 맨 위
 
 const BASE_REF = process.env.BASE_REF || 'origin/main';
 const warnings = []; // {level: 'ok'|'warn'|'info', text}
+let blocking = []; // [2026-12-03 정희님 결정 (나)] 병합을 막는 문제(문법 오류·계산 기준값 불일치·기준값 테스트 실행 실패)
 const ok = (t) => warnings.push({ level: 'ok', text: t });
 const warn = (t) => warnings.push({ level: 'warn', text: t });
 const info = (t) => warnings.push({ level: 'info', text: t });
@@ -66,6 +67,7 @@ for (const htmlPath of CONFIG.htmlFiles || []) {
     execSync(`node --check ${tmp}`, { stdio: 'pipe' });
     ok(`\`${htmlPath}\` 스크립트 문법 검사 통과`);
   } catch (e) {
+    blocking.push(`${htmlPath} 문법 오류`);
     warn(`\`${htmlPath}\` 스크립트 문법 오류:\n\`\`\`\n${String(e.stderr || e.message).slice(0, 1500)}\n\`\`\``);
   }
 }
@@ -80,6 +82,7 @@ for (const jsPath of CONFIG.jsFiles || []) {
     execSync(`node --check ${tmp}`, { stdio: 'pipe' });
     ok(`\`${jsPath}\` 문법 검사 통과`);
   } catch (e) {
+    blocking.push(`${jsPath} 문법 오류`);
     warn(`\`${jsPath}\` 문법 오류:\n\`\`\`\n${String(e.stderr || e.message).slice(0, 1500)}\n\`\`\``);
   }
 }
@@ -144,11 +147,15 @@ if (!warnings.some(w => w.level === 'warn' && /키·토큰/.test(w.text))) info(
       const line = out.split('\n').find(l => l.startsWith('GOLDEN_RESULT:'));
       if (!line) throw new Error('결과 줄(GOLDEN_RESULT)이 없음');
       const res = JSON.parse(line.slice('GOLDEN_RESULT:'.length));
-      const bad = res.filter(r => !r.ok);
+      const soft = res.filter(r => !r.ok && r.soft);   // 알림만(병합은 막지 않음): 예) 확인 필요 휴장일, 다른 저장소와 비교
+      soft.forEach(r => warn(`(알림·병합은 막지 않음) ${r.name}: 지금 \`${JSON.stringify(r.actual)}\``));
+      const bad = res.filter(r => !r.ok && !r.soft);
+      if (bad.length) blocking.push(`계산 기준값 ${bad.length}개 불일치`);
       if (bad.length) warn(`계산 기준값 테스트 ${res.length}개 중 **${bad.length}개가 기준값과 달라요** — 계산 규칙을 일부러 바꾼 게 아니라면 버그예요:\n` +
         bad.slice(0, 15).map(r => `- ${r.name}: 기준 \`${JSON.stringify(r.expected)}\` → 지금 \`${JSON.stringify(r.actual)}\``).join('\n'));
-      else ok(`계산 기준값 테스트 ${res.length}개 모두 통과(가짜 예시 데이터, 손계산 기준값과 일치)`);
+      else ok(`계산 기준값 테스트 ${res.length - soft.length}개 모두 통과(가짜 예시 데이터, 손계산 기준값과 일치)`);
     } catch (e) {
+      blocking.push('계산 기준값 테스트 실행 실패');
       warn(`계산 기준값 테스트를 실행하지 못했어요(검사 장치 문제일 수 있음):\n\`\`\`\n${String(e.stderr || e.message).slice(0, 1200)}\n\`\`\``);
     }
   }
@@ -156,7 +163,9 @@ if (!warnings.some(w => w.level === 'warn' && /키·토큰/.test(w.text))) info(
 
 // ---- 결과 출력 ----
 const lines = [];
-lines.push(`## 🧪 PR 자동 검사 (경고 전용 — 2주 시범, 병합을 막지 않습니다)`);
+lines.push(`## 🧪 PR 자동 검사`);
+lines.push('');
+lines.push(blocking.length ? `### ⛔ 병합을 막는 문제: ${blocking.join(' · ')}` : `### ✅ 병합을 막는 문제 없음 (⚠️ 표시는 참고용 경고)`);
 lines.push('');
 for (const w of warnings) {
   const icon = w.level === 'ok' ? '✅' : w.level === 'warn' ? '⚠️' : 'ℹ️';
@@ -167,7 +176,9 @@ const summary = lines.join('\n');
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, summary, { flag: 'a' });
 
-// 항상 0으로 끝난다(경고 전용 시범 기간). FAIL_ON 환경변수를 'warn'으로 주면 경고가 있을 때 실패하도록 바꿀 수 있다(2주 뒤 사용).
-if (process.env.FAIL_ON === 'warn' && warnings.some(w => w.level === 'warn')) {
+// [2026-12-03 정희님 결정 (나)] 문법 오류·계산 기준값 불일치·기준값 테스트 실행 실패는 검사를 실패로 끝내 병합을 막는다
+// (GitHub 저장소 설정의 "필수 검사"로 pr-check를 걸어 둠). 나머지(버전 안 올림·id·토큰 의심·soft 알림)는 경고만.
+// FAIL_ON=warn을 주면 모든 경고에서 실패(예전 옵션, 지금은 안 씀).
+if (blocking.length || (process.env.FAIL_ON === 'warn' && warnings.some(w => w.level === 'warn'))) {
   process.exitCode = 1;
 }

@@ -60,3 +60,31 @@ export function same(a, b, tol = 0) {
 export function report(results) {
   console.log('GOLDEN_RESULT:' + JSON.stringify(results));
 }
+
+/* ---- 공휴일·휴장일 표 일치 검사(N3, 2026-12-03) — 머니트레일·마이라이프가 같이 쓴다 ----
+   ref = .github/pr-check/holidays.json(두 저장소 같은 파일). 결과 항목에 soft:true가 붙으면 ⚠️만 보이고 병합은 막지 않는다. */
+export function loadHolidayRef(path = '.github/pr-check/holidays.json') { return JSON.parse(readFileSync(path, 'utf8')); }
+const flat = byYear => Object.values(byYear || {}).flat().sort();
+const isWeekend = d => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return w === 0 || w === 6; };
+/** 앱·서버의 표 하나를 기준표와 대조: 빠진 날·더 있는 날을 보여준다. fromDate가 있으면 그 날짜 이후만 비교(일부 기간만 담은 표용). */
+export function holidayListResult(name, actual, expected, fromDate = '') {
+  const a = [...new Set(actual)].filter(d => d >= fromDate).sort(), e = [...new Set(expected)].filter(d => d >= fromDate).sort();
+  const missing = e.filter(d => !a.includes(d)), extra = a.filter(d => !e.includes(d));
+  return { name, ok: !missing.length && !extra.length, expected: '기준표와 같음', actual: (missing.length || extra.length) ? { 빠진날: missing, 더있는날: extra } : '기준표와 같음' };
+}
+/** 기준표 자체 점검: ① 평일 공휴일은 모두 휴장일 ② 휴장일인데 공휴일이 아닌 평일은 05-01·12-31·확인 필요 날짜뿐 ③ 마지막 해 일치 ④ 확인 필요 날짜 알림(soft) */
+export function holidayRefResults(ref) {
+  const krx = flat(ref.krx), pub = flat(ref.public), pend = Object.keys(ref.pending || {}), only = Object.keys(ref.krxOnlyMmdd || {});
+  const out = [];
+  const pubNotKrx = pub.filter(d => !isWeekend(d) && !krx.includes(d));
+  out.push({ name: '기준표: 평일 공휴일은 모두 휴장일', ok: !pubNotKrx.length, expected: [], actual: pubNotKrx });
+  const krxOdd = krx.filter(d => !isWeekend(d) && !pub.includes(d) && !only.includes(d.slice(5)) && !pend.includes(d));
+  out.push({ name: '기준표: 공휴일이 아닌 평일 휴장일은 05-01·12-31·확인 필요 날짜뿐', ok: !krxOdd.length, expected: [], actual: krxOdd });
+  const years = [...Object.keys(ref.krx), ...Object.keys(ref.public)].map(Number);
+  out.push({ name: '기준표: 마지막 해 = lastYear', ok: Math.max(...years) === ref.lastYear, expected: ref.lastYear, actual: Math.max(...years) });
+  if (pend.length) out.push({ name: `확인 필요 날짜 ${pend.length}개(연말 KRX 공지로 확정 후 holidays.json·앱·서버를 함께 정리)`, ok: false, soft: true, expected: '없음', actual: ref.pending });
+  const nowY = new Date().getUTCFullYear(), nowM = new Date().getUTCMonth() + 1;
+  if (ref.lastYear < nowY || (ref.lastYear === nowY && nowM >= 11)) out.push({ name: `다음 해(${ref.lastYear + 1}년) 공휴일·휴장일 표 등록 필요`, ok: false, soft: true, expected: ref.lastYear + 1, actual: ref.lastYear });
+  return out;
+}
+export { flat as holidayFlat };
