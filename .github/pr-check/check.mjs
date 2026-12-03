@@ -2,7 +2,7 @@
 /**
  * PR 자동 검사 (제안서 5번, 2026-11-15 도입)
  * - 스크립트 문법, 화면에 없는 id 참조(새로 생긴 것만), 버전 올렸는지, 토큰처럼 보이는 문자열이 새로 생겼는지 확인.
- * - 11-15~12-02는 "경고만" 시범. 2026-12-03부터 정희님 결정 (나): 문법 오류·계산 기준값 불일치는 실패로 끝내 병합을 막는다
+ * - 11-15~12-02는 "경고만" 시범. 2026-12-03부터 정희님 결정 (나): 문법 오류·계산 기준값 불일치는 실패(❌)로 끝낸다
  *   (그 외는 여전히 경고만). 결과는 PR의 Job Summary(Checks 탭)에 보기 쉽게 남긴다.
  * - 2주 뒤 정말 막고 싶은 항목이 생기면, 그 항목만 `process.exitCode = 1`로 바꾸면 된다(아래 FAIL_ON 참고).
  * - [2026-12-03] 저장소 맨 위 폴더에서 실행해야 한다(`node .github/pr-check/check.mjs`). 11-15~12-03에는 워크플로가
@@ -177,7 +177,7 @@ console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, summary, { flag: 'a' });
 
 // [2026-12-03 정희님 결정 (나)] 문법 오류·계산 기준값 불일치·기준값 테스트 실행 실패는 검사를 실패로 끝내 병합을 막는다
-// (GitHub 저장소 설정의 "필수 검사"로 pr-check를 걸어 둠). 나머지(버전 안 올림·id·토큰 의심·soft 알림)는 경고만.
+// (Claude는 실패한 PR을 합치지 않는다. 버튼 자체를 막는 GitHub 브랜치 보호 설정은 Claude 권한 밖이라 아직 없음). 나머지(버전 안 올림·id·토큰 의심·soft 알림)는 경고만.
 // FAIL_ON=warn을 주면 모든 경고에서 실패(예전 옵션, 지금은 안 씀).
 if (blocking.length || (process.env.FAIL_ON === 'warn' && warnings.some(w => w.level === 'warn'))) {
   process.exitCode = 1;
