@@ -5,6 +5,10 @@
  * - 첫 2주는 "경고만"(정희님 지시) — 이 스크립트는 문제를 찾아도 항상 종료코드 0으로 끝나고, 결과는 PR의
  *   Job Summary(Checks 탭)에 보기 쉽게 남긴다. 병합을 막지 않는다.
  * - 2주 뒤 정말 막고 싶은 항목이 생기면, 그 항목만 `process.exitCode = 1`로 바꾸면 된다(아래 FAIL_ON 참고).
+ * - [2026-12-03] 저장소 맨 위 폴더에서 실행해야 한다(`node .github/pr-check/check.mjs`). 11-15~12-03에는 워크플로가
+ *   .github/pr-check 폴더 안에서 실행해 index.html 등을 못 찾고 1~4번 검사를 조용히 건너뛰고 있었다(토큰 줄만 남음).
+ *   아래 맨 처음에 맨 위 폴더로 옮겨 가므로, 어디서 실행해도 같은 결과가 나온다.
+ * - [2026-12-03] 6) 계산 기준값 테스트(golden.mjs) 추가.
  */
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
@@ -13,6 +17,7 @@ import { join } from 'node:path';
 
 // ---- 저장소별 설정 (이 블록만 저장소마다 다름) ----
 const CONFIG = JSON.parse(readFileSync(new URL('./config.json', import.meta.url), 'utf8'));
+process.chdir(new URL('../../', import.meta.url).pathname); // 저장소 맨 위 폴더 기준으로 파일을 찾는다(2026-12-03 수정)
 // ----------------------------------------------------
 
 const BASE_REF = process.env.BASE_REF || 'origin/main';
@@ -128,6 +133,26 @@ for (const f of [...(CONFIG.htmlFiles || []), ...(CONFIG.jsFiles || [])]) {
   if (hits.length) warn(`\`${f}\`에 새로 추가된 줄에 키·토큰 이름의 변수에 긴 문자열을 바로 대입한 곳이 있어요(오탐 가능, 눈으로 확인 필요): ${[...new Set(hits)].slice(0, 5).join(', ')}`);
 }
 if (!warnings.some(w => w.level === 'warn' && /키·토큰/.test(w.text))) info('새로 추가된 줄에서 키·토큰 이름에 긴 문자열을 바로 대입한 곳 없음');
+
+// 6) 계산 기준값 테스트(N1, 2026-12-03) — 옆에 golden.mjs가 있으면 실행한다(저장소마다 내용이 다름, 가짜 예시 데이터).
+// 점수·금액 계산을 바꾼 PR이 손계산으로 확인해 둔 기준값을 바꾸면 여기서 ⚠️로 알린다.
+{
+  const goldenPath = new URL('./golden.mjs', import.meta.url);
+  if (existsSync(goldenPath)) {
+    try {
+      const out = execSync(`node "${goldenPath.pathname}"`, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 20, timeout: 240000, stdio: ['ignore', 'pipe', 'pipe'] });
+      const line = out.split('\n').find(l => l.startsWith('GOLDEN_RESULT:'));
+      if (!line) throw new Error('결과 줄(GOLDEN_RESULT)이 없음');
+      const res = JSON.parse(line.slice('GOLDEN_RESULT:'.length));
+      const bad = res.filter(r => !r.ok);
+      if (bad.length) warn(`계산 기준값 테스트 ${res.length}개 중 **${bad.length}개가 기준값과 달라요** — 계산 규칙을 일부러 바꾼 게 아니라면 버그예요:\n` +
+        bad.slice(0, 15).map(r => `- ${r.name}: 기준 \`${JSON.stringify(r.expected)}\` → 지금 \`${JSON.stringify(r.actual)}\``).join('\n'));
+      else ok(`계산 기준값 테스트 ${res.length}개 모두 통과(가짜 예시 데이터, 손계산 기준값과 일치)`);
+    } catch (e) {
+      warn(`계산 기준값 테스트를 실행하지 못했어요(검사 장치 문제일 수 있음):\n\`\`\`\n${String(e.stderr || e.message).slice(0, 1200)}\n\`\`\``);
+    }
+  }
+}
 
 // ---- 결과 출력 ----
 const lines = [];
