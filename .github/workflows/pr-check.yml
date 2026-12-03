@@ -19,8 +19,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # 2026-12-03: 계산 기준값 테스트(golden.mjs)가 화면 코드를 실제 브라우저로 열기 위한 준비.
+      # 깃허브 서버에 이미 깔린 크롬을 쓰고, 조종용 라이브러리(playwright-core)만 받는다(브라우저 다운로드 없음).
+      - name: 브라우저 조종 도구 준비
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 >/dev/null
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)" >> "$GITHUB_ENV"
       - name: PR 자동 검사 실행
-        working-directory: .github/pr-check
-        run: node check.mjs
+        # 2026-12-03 수정: 예전엔 .github/pr-check 폴더 안에서 실행해 index.html을 못 찾고 검사를 건너뛰었음 → 맨 위 폴더에서 실행
+        run: node .github/pr-check/check.mjs
         env:
           BASE_REF: origin/${{ github.base_ref }}
+          NODE_PATH: /tmp/pw/node_modules
