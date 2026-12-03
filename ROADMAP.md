@@ -15,6 +15,7 @@
 - 반영 확인 알림(`.github/deploy-watch`)
 
 ## 🔄 진행 (병합됨, 확인 대기)
+- 2026-12-03-a 정리 묶음(브랜치 claude/three-app-cross-analysis-kkfbce): 기록 추가 모달의 쓰지 않던 "사진 업로드(자동 인식)" 첫 화면 삭제(`renderModal`·`handleFile` 삭제), 운동 JSON 붙여넣기 칸 접기(`<details>`), 데이터 보존 요청(`navigator.storage.persist`, 설정 > 저장공간에 상태)
 - 다음 서버 코드 병합 때 "✅ 서버 반영 완료" 텔레그램 확인(❌면 원인 진단)
 
 ## ⏸ 보류 (정희님이 요청할 때만 다룸)
