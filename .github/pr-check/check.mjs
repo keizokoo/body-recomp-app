@@ -9,6 +9,7 @@
  *   .github/pr-check 폴더 안에서 실행해 index.html 등을 못 찾고 1~4번 검사를 조용히 건너뛰고 있었다(토큰 줄만 남음).
  *   아래 맨 처음에 맨 위 폴더로 옮겨 가므로, 어디서 실행해도 같은 결과가 나온다.
  * - [2026-12-03] 6) 계산 기준값 테스트(golden.mjs) 추가.
+ * - [2026-12-04] 7) 세 저장소 공통 파일 대조(shared.json, 앱3종 2차점검 E-1) 추가.
  */
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
@@ -157,6 +158,57 @@ if (!warnings.some(w => w.level === 'warn' && /키·토큰/.test(w.text))) info(
     } catch (e) {
       blocking.push('계산 기준값 테스트 실행 실패');
       warn(`계산 기준값 테스트를 실행하지 못했어요(검사 장치 문제일 수 있음):\n\`\`\`\n${String(e.stderr || e.message).slice(0, 1200)}\n\`\`\``);
+    }
+  }
+}
+
+// 7) 세 저장소 공통 파일이 서로 같은지(E-1, 2026-12-04) — 목록·지문은 shared.json(세 저장소 같은 파일).
+// ① 이 저장소의 공통 파일 지문이 shared.json과 다르면 ⚠️ : 한 저장소에서만 고쳤다는 뜻. 세 저장소를 같이 고친 뒤
+//    `node .github/pr-check/check.mjs --update-shared`로 지문을 새로 적고, 그 shared.json을 세 저장소에 똑같이 넣는다.
+// ② 공개 저장소(마이라이프·바디)의 main에 있는 shared.json과 지문이 다르면 알림(먼저 병합된 쪽에 맞춰질 때까지 잠시 뜰 수 있음).
+//    머니트레일은 비공개라 다른 저장소에서 못 읽음 — 머니트레일 PR에서만 나머지 둘과 비교된다.
+// 병합은 막지 않는다(정희님 결정 (나): 막는 건 문법 오류·계산 기준값뿐).
+{
+  const sharedUrl = new URL('./shared.json', import.meta.url);
+  if (existsSync(sharedUrl)) {
+    const { createHash } = await import('node:crypto');
+    const shared = JSON.parse(readFileSync(sharedUrl, 'utf8'));
+    const partOf = (path) => {                       // "sw.js#공통 본문"처럼 # 뒤가 있으면 표시 줄부터 끝까지만
+      const [file, part] = path.split('#');
+      if (!existsSync(file)) return null;
+      let text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+      if (part) { const i = text.indexOf(shared.markers && shared.markers[path] || '\u0000'); if (i < 0) return null; text = text.slice(i); }
+      return text;
+    };
+    const hashOf = (path) => { const t = partOf(path); return t == null ? null : createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 16); };
+    const now = {};
+    Object.keys(shared.files || {}).forEach(path => { now[path] = hashOf(path); });
+    if (process.argv.includes('--update-shared')) {
+      shared.files = now;
+      writeFileSync(sharedUrl, JSON.stringify(shared, null, 2) + '\n');
+      info('shared.json 지문을 지금 파일로 새로 적었어요(세 저장소에 같은 shared.json을 넣어 주세요)');
+    } else {
+      const diff = Object.keys(now).filter(p => now[p] !== shared.files[p]);
+      if (diff.length) warn(`세 저장소 공통 파일이 목록(shared.json)과 달라요: ${diff.map(x => '`' + x + '`').join(', ')} — 한 저장소에서만 고쳤다면 나머지 두 저장소도 같이 고치고, \`node .github/pr-check/check.mjs --update-shared\`로 지문을 새로 적은 shared.json을 세 저장소에 똑같이 넣어 주세요.`);
+      else ok(`세 저장소 공통 파일 ${Object.keys(now).length}개가 목록(shared.json)과 같음`);
+    }
+    // ② 다른 공개 저장소와 비교
+    let self = process.env.GITHUB_REPOSITORY || '';
+    if (!self) { try { self = (execSync('git config --get remote.origin.url').toString().match(/([\w.-]+\/[\w.-]+?)(?:\.git)?\s*$/) || [])[1] || ''; } catch {} }
+    const others = (shared.publicRepos || []).filter(r => !self.endsWith(r.split('/')[1]));
+    for (const repo of others) {
+      try {
+        const res = await fetch(`https://raw.githubusercontent.com/${repo}/main/.github/pr-check/shared.json`, { signal: AbortSignal.timeout(15000) });
+        if (res.status === 404) { info(`${repo} main에는 아직 shared.json이 없어요(그 저장소 PR이 병합되면 비교돼요)`); continue; }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const theirs = (await res.json()).files || {};
+        const keys = [...new Set([...Object.keys(shared.files || {}), ...Object.keys(theirs)])];
+        const d = keys.filter(k => (shared.files || {})[k] !== theirs[k]);
+        if (d.length) warn(`(알림·병합은 막지 않음) ${repo} main과 공통 파일 지문이 달라요: ${d.map(x => '`' + x + '`').join(', ')} — 같이 고친 PR이 그 저장소에도 있으면 병합되면 맞춰져요. 없으면 그쪽도 같이 고쳐야 해요.`);
+        else ok(`${repo} main과 공통 파일 지문 일치`);
+      } catch (e) {
+        info(`${repo}의 shared.json을 읽지 못해 비교를 건너뜀(${String(e.message || e).slice(0, 80)})`);
+      }
     }
   }
 }
