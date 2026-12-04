@@ -68,4 +68,36 @@ add('앱 근력 인정 회수 = 서버', r && r.counts.strengthDays, app.strengt
 add('앱 인정 유산소 일수 = 서버', r && r.counts.cardioDays, app.cardioQ);
 HOME_CASES.forEach((c, i) => add(`앱 홈트 단계 [${c[0].join('+')}세트]`, c[1], app.tiers[i]));
 
+// ③ 동기화 병합(2026-12-04, 앱3종 2차점검 B-1·B-2) — 앱에서 고친 값이 시트 옛 값으로 되돌아가지 않는지. 가짜 예시 값.
+/* 기대(규칙):
+   a) 직전 동기화 시작(01-10 09:00) 뒤에 고친 걸음수 9000, 시트는 시각 없이 5000 → 이 기기 9000(아직 못 올린 수정)
+   b) 직전 동기화 전(01-09)에 고친 9000, 시트는 시각 없는 5000 → 시트 5000(예전 규칙 그대로: 시트에서 직접 고친 값 존중)
+   c) 양쪽 시각 있음, 시트(채팅 업로드 01-12)가 더 최신 → 시트 1700
+   d) 양쪽 시각 있음, 이 기기가 더 최신 → 이 기기 2100
+   e) 기준 시각을 모르면(첫 동기화) 시각 없는 시트 값 → 시트 5000
+   f) 날짜는 오래됐지만 방금 고친 기록은 보내기 대상, 오래 전에 고친 오래된 기록은 아님 → [true, false] */
+const merge = await withApp('index.html', page => page.evaluate(() => {
+  const P = '2027-01-10T09:00:00.000Z';
+  const run = (since, local, server) => { syncPendingSince_ = since; return mergeByDate_([local], [server], {})[0]; };
+  const a = run(P, { date: '2027-01-05', steps: 9000, updatedAt: '2027-01-10T10:00:00.000Z' }, { date: '2027-01-05', steps: 5000 }).steps;
+  const b = run(P, { date: '2027-01-05', steps: 9000, updatedAt: '2027-01-09T10:00:00.000Z' }, { date: '2027-01-05', steps: 5000 }).steps;
+  const c = run(P, { date: '2027-01-05', calories: 2100, updatedAt: '2027-01-10T10:00:00.000Z' }, { date: '2027-01-05', calories: 1700, updatedAt: '2027-01-12T00:00:00.000Z' }).calories;
+  const d = run(P, { date: '2027-01-05', calories: 2100, updatedAt: '2027-01-12T10:00:00.000Z' }, { date: '2027-01-05', calories: 1700, updatedAt: '2027-01-12T00:00:00.000Z' }).calories;
+  const e = run('', { date: '2027-01-05', steps: 9000, updatedAt: '2027-01-10T10:00:00.000Z' }, { date: '2027-01-05', steps: 5000 }).steps;
+  const old = { date: '2020-01-01', steps: 1 };
+  const f = [ recentWindow_([Object.assign({}, old, { updatedAt: new Date().toISOString() })], 'steps').length === 1,
+              recentWindow_([Object.assign({}, old, { updatedAt: '2020-01-02T00:00:00.000Z' })], 'steps').length === 1 ];
+  return { a, b, c, d, e, f };
+}));
+add('병합 a) 동기화 뒤 고친 걸음수 유지', 9000, merge.a);
+add('병합 b) 동기화 전 고친 값은 시트 값', 5000, merge.b);
+add('병합 c) 시트가 더 최신이면 시트', 1700, merge.c);
+add('병합 d) 이 기기가 더 최신이면 이 기기', 2100, merge.d);
+add('병합 e) 기준 시각 모르면 예전 규칙(시트)', 5000, merge.e);
+add('보내기 f) 최근에 고친 오래된 기록만 포함', [true, false], merge.f);
+// 서버: 채팅 업로드 기록에 수정 시각 채우기(이미 있으면 그대로)
+const stampData = { steps: [{ date: '2027-01-05', steps: 5000 }], meals: [{ date: '2027-01-05', calories: 1700, updatedAt: '2027-01-01T00:00:00.000Z' }] };
+const stamped = gas.stampIncomingUpdatedAt_(stampData, '2027-01-12T00:00:00.000Z');
+add('서버 채팅 업로드 수정 시각 채움(빈 것만)', [1, '2027-01-12T00:00:00.000Z', '2027-01-01T00:00:00.000Z'], [stamped, stampData.steps[0].updatedAt, stampData.meals[0].updatedAt]);
+
 report(results);
