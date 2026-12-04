@@ -1,0 +1,17 @@
+{
+  "note": "세 저장소(meeting-budget·body-recomp-app·moneytrail)에 똑같이 들어가는 파일 목록과 지문(sha256 앞 16자리). 이 shared.json도 세 저장소가 같은 내용이어야 한다. 지문 갱신: node .github/pr-check/check.mjs --update-shared",
+  "publicRepos": [
+    "keizokoo/meeting-budget",
+    "keizokoo/body-recomp-app"
+  ],
+  "markers": {
+    "sw.js#공통 본문": "// ── 아래는 세 앱(마이라이프·바디·머니트레일) 공통 본문"
+  },
+  "files": {
+    ".github/pr-check/check.mjs": "8c0b3afe847e6dd4",
+    ".github/pr-check/golden-lib.mjs": "9328572d3c183d85",
+    ".github/workflows/pr-check.yml": "9fe4fe76a26788f1",
+    ".github/deploy-watch/watch.mjs": "754d9e5c13045a2e",
+    "sw.js#공통 본문": "901ffb8981573569"
+  }
+}
