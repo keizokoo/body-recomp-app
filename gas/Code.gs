@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-04b'; // [2026-12-04b] 하루 1번 시트 전체 백업(앱3종 2차점검 4번 B-3): Drive '바디리컴포지션 서버 백업' 폴더에 날짜별 JSON, 최근 30일(dailyServerBackup_). 기존 시트·점수 변경 없음.
+const CODE_VERSION_ = '2026-12-04c'; // [2026-12-04c] 1분 인박스 확인의 실제 실행 시간 기록(앱3종 2차점검 D-2): 하루 합계·평균을 스크립트 속성과 Meta 'inboxRunStat'에 남기고, 하루 45분 넘으면 텔레그램. 주기·점수 변경 없음.
+// 이전: const CODE_VERSION_ = '2026-12-04b'; // [2026-12-04b] 하루 1번 시트 전체 백업(앱3종 2차점검 4번 B-3): Drive '바디리컴포지션 서버 백업' 폴더에 날짜별 JSON, 최근 30일(dailyServerBackup_). 기존 시트·점수 변경 없음.
 // [이전] 2026-12-04: [2026-12-04] 고친 값이 되돌아가는 문제(앱3종 2차점검 B-1): Steps 시트에 updatedAt 열 추가, 채팅 업로드(인박스·?push)로 들어온 기록에 수정 시각이 없으면 지금 시각을 채워 저장(stampIncomingUpdatedAt_). 점수 공식·다른 시트 구조 변경 없음.
 // [2026-11-30] 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화(wsHomeWeek_). 이전: WeeklyScore weekEnd 직렬화 버그 수정 + 홈트 근력 판정 새 기준
 // [2026-11-22b] 텔레그램 인바디 메시지 "📊분석요약" 개편(결론/근거1/근거2/안전지표/오늘), 점수 공식·칼로리 밴드·MA7 산식·시트 구조 변경 없음
@@ -3164,7 +3165,7 @@ function reportInboxHealth_(ok, errMsg){
     if(prevStatus === 'error'){
       sendTelegramMessage_('✅ <b>인박스 폴더 정상화</b>\n일시적 장애가 해소되어 다시 정상 처리되고 있어요.');
     }
-    props.setProperty('inboxHealthStatus', 'ok');
+    if(prevStatus !== 'ok') props.setProperty('inboxHealthStatus', 'ok'); // 2026-12-04c: 이미 ok면 매분 다시 쓰지 않음
     return;
   }
 
@@ -3399,7 +3400,8 @@ function handleTriggerStatus_(){
     const handlers = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
     const triggers = {};
     Object.keys(INSTALLABLE_TRIGGERS_).forEach(name => { triggers[name] = handlers.indexOf(name) !== -1; });
-    return ContentService.createTextOutput(JSON.stringify({ok:true, triggers})).setMimeType(ContentService.MimeType.JSON);
+    let inboxRun = null; try{ inboxRun = inboxRunStatInfo_(); }catch(irErr){} // 2026-12-04c
+    return ContentService.createTextOutput(JSON.stringify({ok:true, triggers, inboxRun})).setMimeType(ContentService.MimeType.JSON);
   } catch(e){
     return ContentService.createTextOutput(JSON.stringify({ok:false, error:String(e)})).setMimeType(ContentService.MimeType.JSON);
   }
@@ -3805,10 +3807,66 @@ function testTelegram(){
  * doGet() 호출 시 자동으로 등록해준다(파일 상단 "텔레그램 연동 설정" 6번 참고).
  */
 function checkInboxTrigger(){
+  const t0_ = Date.now();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   processInbox_(ss);
   try{ dailyServerBackup_(ss, false); }catch(bkErr){ Logger.log('하루 백업 실패: ' + bkErr); } // 2026-12-04b: 하루 1번(새벽 3시 이후 첫 실행), 실패해도 인박스 처리와 무관
   try{ checkAnalysisLag_(); }catch(lagErr){ Logger.log('분석 누락 검사 실패: ' + lagErr); } // 2026-10-13
+  try{ inboxRunStatAdd_(ss, Date.now() - t0_); }catch(stErr){ Logger.log('실행 시간 기록 실패: ' + stErr); } // 2026-12-04c
+}
+
+/**
+ * [2026-12-04c 추가, 앱3종 2차점검 D-2] 1분 트리거의 실제 실행 시간 기록.
+ * 배경: checkInboxTrigger는 하루 1,440번 돈다. 개인 구글 계정은 정기 실행(트리거) 시간 합계가
+ * 하루 약 90분으로 제한돼, 한 번에 3.7초가 넘게 걸리면 한도에 닿아 저녁 요약 등 다른 알림까지
+ * 멈출 수 있다. 실제 시간을 몰라(실행 기록은 Claude가 못 봄) 재 보고 정하기로 함.
+ * - 스크립트 속성 INBOX_RUN_STAT = {d:서울 날짜, n:횟수, ms:합계, max:최대, slow:2초 넘은 횟수}
+ * - 날짜가 바뀌면 전날 값을 INBOX_RUN_HIST(최근 7일)와 Meta 시트 'inboxRunStat'(한 줄 요약)에 남김
+ * - 전날 합계가 45분(한도의 절반)을 넘으면 텔레그램 1번(주기를 5분으로 바꿀지 결정용)
+ * 주기 자체는 바꾸지 않는다(텔레그램 즉시 알림이 1분 안에 오는 것을 유지).
+ */
+const INBOX_RUN_WARN_MIN_ = 45;
+function inboxRunStatAdd_(ss, ms){
+  const props = PropertiesService.getScriptProperties();
+  const today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  let st = null;
+  try{ st = JSON.parse(props.getProperty('INBOX_RUN_STAT') || 'null'); }catch(pErr){ st = null; }
+  if(st && st.d && st.d !== today){
+    inboxRunStatClose_(ss, props, st);
+    st = null;
+  }
+  if(!st || !st.d) st = {d: today, n: 0, ms: 0, max: 0, slow: 0};
+  st.n++; st.ms += ms; if(ms > st.max) st.max = ms; if(ms > 2000) st.slow++;
+  props.setProperty('INBOX_RUN_STAT', JSON.stringify(st));
+}
+function inboxRunStatLine_(st){
+  const avg = st.n ? st.ms / st.n : 0;
+  return st.d + ' · ' + st.n + '번 · 평균 ' + (avg/1000).toFixed(2) + '초 · 최대 ' + (st.max/1000).toFixed(1) + '초 · 2초 넘음 ' + st.slow + '번 · 합계 ' + Math.round(st.ms/60000) + '분';
+}
+function inboxRunStatClose_(ss, props, st){
+  let hist = [];
+  try{ hist = JSON.parse(props.getProperty('INBOX_RUN_HIST') || '[]'); }catch(hErr){ hist = []; }
+  if(!Array.isArray(hist)) hist = [];
+  hist = hist.filter(h => h && h.d !== st.d);
+  hist.push(st);
+  hist = hist.slice(-7);
+  props.setProperty('INBOX_RUN_HIST', JSON.stringify(hist));
+  try{ setMeta_(ss, 'inboxRunStat', inboxRunStatLine_(st)); }catch(mErr){ Logger.log('Meta 기록 실패: ' + mErr); }
+  if(st.ms > INBOX_RUN_WARN_MIN_ * 60000){
+    sendTelegramMessage_(
+      `⚠️ <b>바디 서버 1분 확인이 오래 걸려요</b>\n` +
+      `어제(${st.d}) 1분 확인이 모두 ${Math.round(st.ms/60000)}분 걸렸어요(${st.n}번, 평균 ${(st.ms/st.n/1000).toFixed(1)}초). ` +
+      `구글 개인 계정은 정기 실행이 하루 약 90분까지라, 더 늘면 저녁 요약 등 다른 알림이 멈출 수 있어요.\n` +
+      `할 일: Claude에게 "바디 1분 확인 5분으로"라고 알려 주세요.`
+    );
+  }
+}
+function inboxRunStatInfo_(){
+  const props = PropertiesService.getScriptProperties();
+  let st = null, hist = [];
+  try{ st = JSON.parse(props.getProperty('INBOX_RUN_STAT') || 'null'); }catch(e1){}
+  try{ hist = JSON.parse(props.getProperty('INBOX_RUN_HIST') || '[]'); }catch(e2){}
+  return {today: st, hist: Array.isArray(hist) ? hist : []};
 }
 
 
