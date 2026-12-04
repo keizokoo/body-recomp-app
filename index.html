@@ -655,7 +655,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-03-b (앱 안 브라우저 알림 정리: 앱을 열 때만 뜨던 알림과 설정의 "리마인더 알림" 칸 삭제 — 같은 내용이 홈 화면 배너로 보임, 배너는 그대로. 점수·계산·서버 변경 없음, Code.gs 2026-11-30과 짝. 이전 빌드 내용은 설정 탭 "전체 변경 이력" 참고)';
+const APP_BUILD_VERSION = '2026-12-04-a (고친 값이 동기화 때 되돌아가는 문제 수정: 아직 시트로 못 올린 이 기기 수정은 지키고, 14일보다 오래된 기록도 최근에 고쳤으면 시트로 보냄. 설정 > 문제 해결에 "되돌아간 기록 찾기" 추가. 점수 계산 변경 없음, Code.gs 2026-12-04와 짝. 이전 빌드 내용은 설정 탭 "전체 변경 이력" 참고)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1989,6 +1989,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-04-a','고친 값이 되돌아가는 문제 수정(앱3종 2차점검 B-1·B-2) — 앱에서 고친 걸음수, 채팅으로 올린 식단·인바디·운동을 고치면 다음 동기화 때 시트 옛 값으로 돌아가던 문제(시트 쪽에 수정 시각이 없으면 늘 시트 값이 이김)를 고침: 직전 동기화 뒤 이 기기에서 고친 기록은 이 기기 값을 쓰고, 서버(Code.gs 2026-12-04)는 걸음수 시트에 수정 시각 칸을 만들고 채팅 업로드 기록에 받은 시각을 적음. 날짜가 14일보다 오래된 기록도 최근 14일 안에 고쳤으면 시트로 보냄. 설정 > 문제 해결 "되돌아간 기록 찾기"로 이 기기 백업에서 예전에 되돌아간 값을 찾아 되살릴 수 있음. 점수 계산 변경 없음.'],
   ['2026-12-03-b','앱 안 브라우저 알림 정리(앱3종 교차분석 D5) — 설정의 "리마인더 알림"(브라우저 알림 허용하기) 칸과 앱을 열 때 뜨던 브라우저 알림 삭제. 같은 순간 홈 화면 맨 위 안내 배너(인바디 2일·저항운동 5일 공백)와 내용이 같았음. 배너는 그대로, 앱 밖 알림은 텔레그램이 담당.'],
   ['2026-12-03-a','정리 묶음 — 쓰지 않던 "사진 업로드(자동 인식)" 첫 화면 삭제(기록 추가를 누르면 바로 입력 칸), 운동 탭 JSON 붙여넣기 칸을 접어 둠(눌러서 펼치기), 폰 저장공간 정리 때 앱 데이터가 지워지지 않게 보존 요청(설정 > 저장공간에 상태 표시). 점수·계산·서버 변경 없음.'],
   ['2026-11-30-a','홈트(맨몸·밴드·턱걸이 등) 운동일 인정 조건 강화(정희님 확정). 기존 "서로 다른 2일 이상"을 "그날 유효 세트가 3세트 이상인 날이 2일 이상"으로 바꿈 — 하루에 몰아서 채우고 다른 날 1세트만 해도 2일로 인정되던 허점을 막음. 유효 세트 정의(정상 반복 5회↑·RIR 0~4)·단계 값(6세트=근력+0.5회, 12세트=+1회)·홈트 주 상한 1회·합산 상한 2회는 그대로. Code.gs computeWeeklyScore_·스킬 calc.py도 같은 기준으로 함께 수정(세 곳 결과 일치 확인). 최근 8주 실제 기록 점검 결과 이번 변경으로 점수가 내려가는 주는 없음.'],
@@ -2192,7 +2193,7 @@ function aiNoteFreshnessLabel(note){
   const syncPart = syncShown_ ? ` · 마지막 동기화 ${fmtDateTime(syncShown_)}` : '';
   const staleBadge = isStale ? ` <span style="color:var(--c-warn); font-weight:700;">⚠️ ${esc(noteDate)} 이후 새 분석 없음</span>` : '';
   // 2026-10-18(B1 앱쪽): 분석 시각(시·분 포함)이 있으면 경과 시간과, 분석 이후 앱에서 직접 수정·입력한 기록 수를 함께 표시.
-  // (inbox 업로드 행은 updatedAt이 비어 있어 감지 못 함 — 서버가 분석 이후 들어온 데이터를 알려주는 기능은 Code.gs 쪽 후속 작업)
+  // (inbox 업로드 행은 2026-12-04부터 서버가 받은 시각을 채운다 — 보통 분석과 함께 1~2분 안에 처리돼 아래 3분 여유 안에 들어감)
   const noteMs_ = (rawNoteDate_ && String(rawNoteDate_).indexOf('T')>=0) ? new Date(rawNoteDate_).getTime() : NaN;
   let elapsedBadge = '';
   const parts_ = [];
@@ -6548,6 +6549,10 @@ function renderSettings(){
       <div class="section-label good">${secNum('06f')}문제 해결</div>
       <div style="font-size:13px; font-weight:700; margin-bottom:4px;">동기화 기록</div>
       ${syncLogHtml_()}
+      <div style="font-size:13px; font-weight:700; margin:12px 0 4px;">되돌아간 기록 찾기</div>
+      <p class="p-dim" style="font-size:12px; margin-bottom:6px;">예전 버전에선 앱에서 고친 걸음수·채팅으로 올린 식단·인바디가 동기화 때 시트 옛 값으로 돌아갈 수 있었어요(2026-12-04 수정). 이 기기의 자동 백업(최근 ${BACKUP_HISTORY_MAX}개)에서 그렇게 돌아간 값을 찾아요. 찾기만 하고, 되살리기는 직접 누를 때만 해요.</p>
+      <div class="btn-row" style="margin:6px 0;"><button class="btn btn-sm" onclick="runRevertFind()">🔎 되돌아간 기록 찾기</button></div>
+      ${revertFindHtml_()}
       <div style="font-size:13px; font-weight:700; margin:12px 0 4px;">저장공간</div>
       ${storageInfoHtml_()}
       <div style="font-size:13px; font-weight:700; margin:12px 0 4px;">오류 기록</div>
@@ -6842,8 +6847,17 @@ function mergeDeletedMap_(localMap, cloudMap){
 // 기기의(더 오래된) 자동 동기화로 되돌아갈 수 있었다. 이제 양쪽 다 updatedAt이 있으면 더 최신
 // 쪽을 채택하고, 한쪽에만 있거나 둘 다 없으면(기존 데이터 등) 여전히 "서버가 유일한 진실
 // 공급원"이라는 기존 원칙대로 서버 값을 신뢰한다 — 즉 이 기능이 없던 때와 동작이 동일하게 폴백.
+// 2026-12-04-a(앱3종 2차점검 B-1): 시트 쪽 시각이 비어 있을 때(걸음수 시트엔 시각 칸이 없었고, 채팅 업로드 행도 비어 있었음)는
+// 늘 시트 값이 이겨서, 앱에서 고친 걸음수·업로드 기록이 올라가기도 전에(받기가 먼저라) 옛 값으로 되돌아갔다(실제 병합 함수로 재현).
+// 이제 "직전 성공 동기화가 시작된 뒤 이 기기에서 고친 기록"(아직 못 올린 수정)이면 이 기기 값을 쓴다. 그 밖에는 예전과 같다.
+const SYNC_OK_START_KEY_ = 'brc_lastsyncstart_ok_v1'; // 직전 성공 동기화가 시작된 시각(그 뒤 고친 것 = 아직 안 올라간 수정)
+let syncPendingSince_ = ''; // cloudSync가 병합 직전에 채움. 비어 있으면(첫 동기화 등) 예전 규칙 그대로
+function syncPendingSinceLoad_(){
+  try{ return localStorage.getItem(SYNC_OK_START_KEY_) || localStorage.getItem(LS_KEYS.lastautosync) || ''; }catch(e){ return ''; }
+}
 function pickNewerByUpdatedAt_(localRec, serverRec){
-  if(localRec.updatedAt && serverRec.updatedAt && localRec.updatedAt > serverRec.updatedAt) return localRec;
+  if(localRec.updatedAt && serverRec.updatedAt) return (localRec.updatedAt > serverRec.updatedAt) ? localRec : serverRec;
+  if(localRec.updatedAt && !serverRec.updatedAt && syncPendingSince_ && String(localRec.updatedAt) > String(syncPendingSince_)) return localRec;
   return serverRec;
 }
 function mergeByDate_(existing, incoming, deletedMap){
@@ -7017,7 +7031,12 @@ const SYNC_RECENT_DAYS = 14;
 function recentWindow_(arr, cat){
   const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - SYNC_RECENT_DAYS);
   const cutoffStr = toLocalISO(cutoff);
-  return (arr||[]).filter(r => r.date >= cutoffStr || restoredRecent_(cat, r)); // 2026-11-12-a: 삭제 보관함에서 복구한 오래된 기록도 14일 동안은 함께 보낸다
+  return (arr||[]).filter(r => r.date >= cutoffStr || restoredRecent_(cat, r) || editedRecent_(r)); // 2026-11-12-a: 삭제 보관함에서 복구한 오래된 기록도 14일 동안은 함께 보낸다 / 2026-12-04-a: 최근 14일 안에 고친 오래된 기록도
+}
+// 2026-12-04-a(앱3종 2차점검 B-2): 날짜가 14일보다 오래된 기록을 고치면 이 기기에만 남고 시트로 안 올라갔다(서버 점수·월 점검이 옛 값 사용).
+function editedRecent_(r){
+  if(!r || !r.updatedAt) return false;
+  return String(r.updatedAt) >= new Date(Date.now() - SYNC_RECENT_DAYS*86400000).toISOString();
 }
 function pushWindowCutoff_(){
   const c = new Date(); c.setDate(c.getDate() - SYNC_RECENT_DAYS);
@@ -7190,6 +7209,7 @@ async function cloudSync(silent, opts){
       // 2026-09-19 추가(머니트레일 벤치마킹): 삭제 동기화(tombstone) — pull 시점에 로컬·클라우드
       // deletedIds를 카테고리별로 병합(키마다 더 최신 삭제시각 채택)해서, 아래 merge 함수들이
       // "이미 삭제된 항목이 서버에 남아있어도 되살리지 않게" 걸러낼 수 있게 한다.
+      syncPendingSince_ = syncPendingSinceLoad_(); // 2026-12-04-a: 아래 병합에서 "아직 못 올린 이 기기 수정"을 지키는 기준 시각
       let cloudDeletedIds = {};
       try{ cloudDeletedIds = data.deletedIds ? (typeof data.deletedIds==='string' ? JSON.parse(data.deletedIds) : data.deletedIds) : {}; }catch(delParseErr){ cloudDeletedIds = {}; }
       // 2026-10-02-b 간결화: 카테고리별 6줄 → 목록 순회(부작용 포함, 동작 동일).
@@ -7326,7 +7346,7 @@ async function cloudSync(silent, opts){
       }
       // 2) 이제 서버 기준으로 정리된(중복 제거된) 로컬 데이터를 다시 시트로 전송 —
       //    이미 서버와 정합된 상태라 이 단계에서 새로운 중복이 생기지 않는다.
-      const windowedInbody_ = (state.inbody||[]).filter(r => r.date >= pushWindowCutoff_() || r.excludeAt || restoredRecent_('inbody', r)); // 2026-10-13: 최근 14일 + 제외/유지/보류를 결정한 날(오래된 날짜도 서버에 닿게)
+      const windowedInbody_ = (state.inbody||[]).filter(r => r.date >= pushWindowCutoff_() || r.excludeAt || restoredRecent_('inbody', r) || editedRecent_(r)); // 2026-10-13: 최근 14일 + 제외/유지/보류를 결정한 날(오래된 날짜도 서버에 닿게)
       const windowedWorkouts_ = recentWindow_(state.workouts, 'workouts');
       const windowedMeals_ = recentWindow_(state.meals, 'meals');
       const windowedWaist_ = recentWindow_(state.waist, 'waist');
@@ -7413,8 +7433,9 @@ async function cloudSync(silent, opts){
             const chk_ = await fetchJson_(syncUrl_(url, 'light=1&days=45'), null, Math.max(3000, SYNC_HARD_MS_ - (Date.now() - tmr_.t0)));
             const srvMeals_ = {}; (chk_.meals||[]).forEach(r => { srvMeals_[r.date] = r; });
             const srvInbody_ = new Set((chk_.inbody||[]).map(r => r.date));
-            const mealsOk_ = windowedMeals_.every(m => srvMeals_[m.date] && Math.abs((Number(srvMeals_[m.date].calories)||0) - (Number(m.calories)||0)) < 1);
-            const inbodyOk_ = pushedInbodyDates_.every(d => srvInbody_.has(d));
+            const chkCut_ = toLocalISO(new Date(Date.now() - 44*86400000)); // 2026-12-04-a: 확인 조회는 최근 45일만 내려오므로 그 안의 기록만 대조(오래된 기록 수정분 때문에 실패로 오인하지 않게)
+            const mealsOk_ = windowedMeals_.filter(m => m.date >= chkCut_).every(m => srvMeals_[m.date] && Math.abs((Number(srvMeals_[m.date].calories)||0) - (Number(m.calories)||0)) < 1);
+            const inbodyOk_ = pushedInbodyDates_.filter(d => d >= chkCut_).every(d => srvInbody_.has(d));
             if(!(mealsOk_ && inbodyOk_)) throw postErr;
             postConfirmed_ = true;
           } else if(!(postErr && postErr.nonJson && !/^\s*</.test(postErr.rawText||''))) throw postErr;
@@ -7436,6 +7457,7 @@ async function cloudSync(silent, opts){
       markUpdated();
       stopSyncTimer();
       try{ localStorage.setItem(LS_KEYS.lastautosync, new Date().toISOString()); }catch(e){} // 2026-08-04 추가: 스로틀 판단용
+      try{ localStorage.setItem(SYNC_OK_START_KEY_, new Date(tmr_.t0).toISOString()); }catch(e){} // 2026-12-04-a: 이번 동기화 시작 뒤 고친 것만 다음 병합에서 "아직 못 올린 수정"으로 지킴
       recordSyncOk_(); // 2026-10-22: 실제 마지막 성공 동기화 시각 기록(render() 전에 해야 라벨이 바로 반영됨)
       // 2026-11-09-l: 소요시간 기록(받기·보내기 따로) — 어디서 느린지 화면에서 바로 보이게 함
       tmr_.totalMs = Date.now() - tmr_.t0;
@@ -7613,6 +7635,64 @@ function pushBackupHistory_(snapshot, label, minGapMs){
     while(list.length > BACKUP_HISTORY_MAX) list.pop();
     saveArr(LS_KEYS.backupHistory, list);
   }catch(e){ console.error('백업 히스토리 저장 실패', e); }
+}
+// 2026-12-04-a(앱3종 2차점검 B-1 후속): 예전 병합 규칙 때문에 되돌아간 값을 이 기기 백업 이력에서 찾는다(읽기 전용, 되살리기는 항목별 버튼).
+// 기준: 백업 속 기록에 수정 시각이 있고, 지금 같은 날짜 기록은 시각이 없거나 더 오래됐으며, 값이 다름. 날짜마다 가장 최근에 고친 값 1개만.
+const REVERT_FIELDS_ = {steps:['steps'], meals:['calories','protein','carbs'], inbody:['weight','muscle','fat','fatPct']};
+let revertFindUi_ = {ran:false, at:null, items:[]};
+function revertFindScan_(){
+  const best = {};
+  getBackupHistory_().forEach(bk => {
+    const snap = bk && bk.snapshot; if(!snap) return;
+    Object.keys(REVERT_FIELDS_).forEach(cat => {
+      (Array.isArray(snap[cat]) ? snap[cat] : []).forEach(rec => {
+        if(!rec || !rec.date || !rec.updatedAt) return;
+        const cur = (state[cat]||[]).find(r => r && r.date === rec.date);
+        if(!cur) return; // 지금 없는 날짜(삭제 등)는 건드리지 않음
+        if(cur.updatedAt && String(cur.updatedAt) >= String(rec.updatedAt)) return;
+        const diff = REVERT_FIELDS_[cat].some(f => String(cur[f]==null?'':cur[f]) !== String(rec[f]==null?'':rec[f]));
+        if(!diff) return;
+        const k = cat + '|' + rec.date;
+        if(!best[k] || String(rec.updatedAt) > String(best[k].rec.updatedAt)) best[k] = {cat, date: rec.date, rec, cur, backupAt: bk.savedAt};
+      });
+    });
+  });
+  return Object.values(best).sort((a,b) => b.date.localeCompare(a.date));
+}
+function runRevertFind(){
+  revertFindUi_ = {ran:true, at:new Date().toISOString(), items: revertFindScan_()};
+  render();
+}
+function revertValText_(cat, r){
+  if(!r) return '-';
+  if(cat==='steps') return `${Number(r.steps||0).toLocaleString()}보`;
+  if(cat==='meals') return `${r.calories==null?'-':r.calories}kcal · 단백질 ${r.protein==null?'-':r.protein}g`;
+  return `체중 ${r.weight==null?'-':r.weight} · 골격근 ${r.muscle==null?'-':r.muscle} · 체지방률 ${r.fatPct==null?'-':r.fatPct}`;
+}
+function revertFindHtml_(){
+  if(!revertFindUi_.ran) return '';
+  const items = revertFindUi_.items || [];
+  if(!items.length) return `<div class="note-box" style="margin-bottom:6px;">✅ 되돌아간 기록을 찾지 못했어요. (${esc(fmtDateTime(revertFindUi_.at))}, 백업 ${getBackupHistory_().length}개 확인)</div>`;
+  return items.map((it, i) => `<div class="note-box" style="margin-bottom:6px;"><b>${esc(trashLabel_(it.cat))} ${esc(it.date)}</b><br>지금: ${esc(revertValText_(it.cat, it.cur))}<br>고쳤던 값(${esc(fmtDateTime(it.rec.updatedAt))}): ${esc(revertValText_(it.cat, it.rec))}<div class="btn-row" style="margin-top:6px;"><button class="btn btn-sm" onclick="restoreRevertItem(${i})">↩ 고쳤던 값으로 되살리기</button></div></div>`).join('');
+}
+function restoreRevertItem(i){
+  const it = (revertFindUi_.items||[])[i]; if(!it) return;
+  if(!confirm(`${trashLabel_(it.cat)} ${it.date} 기록을 고쳤던 값으로 되살릴까요?\n지금: ${revertValText_(it.cat, it.cur)}\n되살릴 값: ${revertValText_(it.cat, it.rec)}`)) return;
+  const lsKey = {steps:LS_KEYS.steps, meals:LS_KEYS.meal, inbody:LS_KEYS.inbody}[it.cat];
+  const arr = state[it.cat] || [];
+  const idx = arr.findIndex(r => r && r.date === it.date); if(idx < 0) return;
+  const cur = arr[idx];
+  const next = Object.assign({}, cur);
+  REVERT_FIELDS_[it.cat].forEach(f => { next[f] = it.rec[f]; });
+  if(it.cat==='meals'){ ['note','creatine','items','estimated','errorPct'].forEach(f => { if(it.rec[f] !== undefined) next[f] = it.rec[f]; }); }
+  if(it.cat==='inbody' && it.rec.bmr !== undefined) next.bmr = it.rec.bmr;
+  next.updatedAt = new Date().toISOString(); // 지금 고친 것으로 남겨 다음 동기화에서 시트로 올라가게 함
+  arr[idx] = next; state[it.cat] = arr;
+  saveArr(lsKey, arr);
+  markUpdated();
+  scheduleSaveSync_();
+  revertFindUi_ = {ran:true, at:new Date().toISOString(), items: revertFindScan_()};
+  render();
 }
 function getBackupHistory_(){
   const list = loadArr(LS_KEYS.backupHistory, []);

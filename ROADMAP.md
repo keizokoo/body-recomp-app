@@ -1,6 +1,6 @@
 # 바디 리컴포지션 ROADMAP
 
-> 마지막 확인: 2026-12-03 · 기준 코드 작업 브랜치 (앱 `2026-12-03-b`, 서버 `Code.gs 2026-11-30`)
+> 마지막 확인: 2026-12-04 · 기준 코드 작업 브랜치 (앱 `2026-12-04-a`, 서버 `Code.gs 2026-12-04`)
 > 규칙: 실제 코드를 열어 확인한 것만 적는다. 작업이 끝날 때마다 이 파일도 같이 갱신한다(같은 PR).
 > ❌ 제외 항목은 다시 제안하지 않는다.
 
@@ -18,6 +18,7 @@
 - 반영 확인 알림(`.github/deploy-watch`)
 
 ## 🔄 진행 (병합됨, 확인 대기)
+- 고친 값이 동기화 때 되돌아가는 문제 수정(앱3종 2차점검 B-1·B-2, 앱 2026-12-04-a / Code.gs 2026-12-04): `pickNewerByUpdatedAt_`가 직전 성공 동기화 시작(`brc_lastsyncstart_ok_v1`) 뒤 고친 기록은 이 기기 값을 씀, `editedRecent_`로 최근 14일 안에 고친 오래된 기록도 보냄, 서버 Steps 시트 `updatedAt` 열 + 채팅 업로드 기록 수정 시각 채움(`stampIncomingUpdatedAt_`), 설정 > 문제 해결 "되돌아간 기록 찾기"(`revertFindScan_`·`restoreRevertItem`)
 - 2026-12-03-a 정리 묶음(브랜치 claude/three-app-cross-analysis-kkfbce): 기록 추가 모달의 쓰지 않던 "사진 업로드(자동 인식)" 첫 화면 삭제(`renderModal`·`handleFile` 삭제), 운동 JSON 붙여넣기 칸 접기(`<details>`), 데이터 보존 요청(`navigator.storage.persist`, 설정 > 저장공간에 상태)
 - 다음 서버 코드 병합 때 "✅ 서버 반영 완료" 텔레그램 확인(❌면 원인 진단)
 

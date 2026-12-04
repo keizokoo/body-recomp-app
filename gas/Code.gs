@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-11-30'; // [2026-11-30] 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화(wsHomeWeek_). 이전: WeeklyScore weekEnd 직렬화 버그 수정 + 홈트 근력 판정 새 기준
+const CODE_VERSION_ = '2026-12-04'; // [2026-12-04] 고친 값이 되돌아가는 문제(앱3종 2차점검 B-1): Steps 시트에 updatedAt 열 추가, 채팅 업로드(인박스·?push)로 들어온 기록에 수정 시각이 없으면 지금 시각을 채워 저장(stampIncomingUpdatedAt_). 점수 공식·다른 시트 구조 변경 없음.
+// [2026-11-30] 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화(wsHomeWeek_). 이전: WeeklyScore weekEnd 직렬화 버그 수정 + 홈트 근력 판정 새 기준
 // [2026-11-22b] 텔레그램 인바디 메시지 "📊분석요약" 개편(결론/근거1/근거2/안전지표/오늘), 점수 공식·칼로리 밴드·MA7 산식·시트 구조 변경 없음
 // [2026-11-22] 채팅 분석용 ?brief=1&date=·?reports=1 읽기 전용 조회 추가, 점수 공식·시트 구조 변경 없음
 // [2026-11-21 버전] 텔레그램 일일요약·인바디분석 메시지 개선 2차(표시 구조·문구만 변경, 점수 공식·칼로리 밴드·MA7 산식·시트 구조 변경 없음)
@@ -166,7 +167,8 @@ const SHEETS = {
   // [2026-10-16 추가] estimated(TRUE=추정치 포함)·errorPct(추정 오차 ±%) — 식단 메모의 '추정' 단어에 의존하던 표시를 구조화. 기존 시트는 헤더 끝에 자동 보강.
   // [2026-10-18 추가] items(JSON): 식단 구성 항목 [{name,kcal,protein,carbs,src,errorPct}] — 합계 정정용 내역. 합계 열이 점수의 원본이다. 기존 시트는 헤더 끝에 자동 보강.
   meals: {name:'Meals', cols:['date','calories','protein','carbs','note','specialDayType','updatedAt','creatine','estimated','errorPct','items']},
-  steps: {name:'Steps', cols:['date','steps','km','kcal','floors']},
+  // [2026-12-04] updatedAt 추가 — 없을 때는 앱이 고친 걸음수가 다음 동기화에서 시트 옛 값으로 되돌아갔다(시각 비교 불가). 기존 시트는 getOrCreateSheet_가 헤더 끝에 자동 보강, 기존 행은 빈칸.
+  steps: {name:'Steps', cols:['date','steps','km','kcal','floors','updatedAt']},
   // [2026-09-19 수정, 20선 14번] fasting(아침 공복 측정 여부) 컬럼 추가 — getOrCreateSheet_가
   // 기존 시트 헤더 끝에 자동으로 보강하므로 기존 데이터에는 영향 없음(다른 신규 컬럼과 동일 패턴).
   waist: {name:'Waist', cols:['date','waist','fasting','updatedAt']},
@@ -2984,7 +2986,24 @@ function checkDailyReminders(){
  *  [2026-10-04 추가] 맨 끝에서 하루 점수(DailyScore)를 다시 계산해 저장(refreshDailyScoresForPayload_) —
  *  실패해도 데이터 반영 자체는 영향받지 않도록 try/catch로 감쌈.
  */
+// [2026-12-04] 채팅 업로드(Drive 인박스·?push)로 들어온 기록은 수정 시각(updatedAt)이 비어 있어, 앱에서 그 기록을 고쳐도
+// 앱 병합 규칙(양쪽 다 시각이 있어야 더 최신 쪽 채택)이 늘 시트 값을 골라 되돌아갔다. 앱이 보낸 것(fromApp)은 앱이 이미 시각을 적으므로 건드리지 않는다.
+const STAMP_COLLECTIONS_ = ['inbody','workouts','meals','steps','waist','sideEffects'];
+function stampIncomingUpdatedAt_(data, nowIso){
+  if(!data) return 0;
+  let n = 0;
+  STAMP_COLLECTIONS_.forEach(k => {
+    if(!Array.isArray(data[k])) return;
+    data[k] = data[k].map(r => {
+      if(!r || typeof r !== 'object' || r.updatedAt) return r;
+      n++;
+      return Object.assign({}, r, {updatedAt: nowIso});
+    });
+  });
+  return n;
+}
 function applyIncoming_(ss, data, opts){
+  if(!(opts && opts.fromApp)){ try{ stampIncomingUpdatedAt_(data, new Date().toISOString()); }catch(stErr){ Logger.log('수정 시각 채우기 실패(반영은 계속): ' + stErr); } }
   metaCacheLoad_(ss); // [2026-11-09c] Meta를 한 번만 읽어 이번 요청 내내 재사용
   // [2026-11-11b] 앱(doPost)이 보낸 본문은 컬렉션별로 "직전에 처리한 앱 본문"과 지문이 같으면 그 시트를 읽지도 쓰지도 않는다(앱은 최근 14일을 매번 보내므로).
   // 채팅 업로드(인박스)·?push 경로는 opts가 없어 예전처럼 항상 처리한다. 지문은 성공적으로 반영한 뒤에만 저장한다.
