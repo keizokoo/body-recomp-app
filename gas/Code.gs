@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-04'; // [2026-12-04] 고친 값이 되돌아가는 문제(앱3종 2차점검 B-1): Steps 시트에 updatedAt 열 추가, 채팅 업로드(인박스·?push)로 들어온 기록에 수정 시각이 없으면 지금 시각을 채워 저장(stampIncomingUpdatedAt_). 점수 공식·다른 시트 구조 변경 없음.
+const CODE_VERSION_ = '2026-12-04b'; // [2026-12-04b] 하루 1번 시트 전체 백업(앱3종 2차점검 4번 B-3): Drive '바디리컴포지션 서버 백업' 폴더에 날짜별 JSON, 최근 30일(dailyServerBackup_). 기존 시트·점수 변경 없음.
+// [이전] 2026-12-04: [2026-12-04] 고친 값이 되돌아가는 문제(앱3종 2차점검 B-1): Steps 시트에 updatedAt 열 추가, 채팅 업로드(인박스·?push)로 들어온 기록에 수정 시각이 없으면 지금 시각을 채워 저장(stampIncomingUpdatedAt_). 점수 공식·다른 시트 구조 변경 없음.
 // [2026-11-30] 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화(wsHomeWeek_). 이전: WeeklyScore weekEnd 직렬화 버그 수정 + 홈트 근력 판정 새 기준
 // [2026-11-22b] 텔레그램 인바디 메시지 "📊분석요약" 개편(결론/근거1/근거2/안전지표/오늘), 점수 공식·칼로리 밴드·MA7 산식·시트 구조 변경 없음
 // [2026-11-22] 채팅 분석용 ?brief=1&date=·?reports=1 읽기 전용 조회 추가, 점수 공식·시트 구조 변경 없음
@@ -3524,6 +3525,94 @@ function handleBrief_(ss, e){
 }
 
 /**
+ * [2026-12-04b 추가, 앱3종 2차점검 4번 B-3] 서버 이전 버전 보관 — 하루 1번 시트 전체를 JSON으로 Drive에 남긴다.
+ * 배경: 마이라이프·머니트레일은 서버가 저장 직전 상태를 보관하지만, 바디는 시트를 행 단위로 고쳐 쓰기만 해서
+ *   잘못된 동기화·실수로 값이 바뀌면 되돌릴 서버 쪽 기록이 없었다(이 기기 백업 10개뿐).
+ * 방식: checkInboxTrigger(1분마다)가 부를 때 "오늘(서울) 아직 안 했고 새벽 3시가 지났으면" 1번 실행.
+ *   스프레드시트와 같은 폴더 아래 '바디리컴포지션 서버 백업' 폴더(id는 스크립트 속성 BODY_BACKUP_FOLDER_ID)에
+ *   body-backup-YYYY-MM-DD.json(시트 이름 → 값 2차원 배열, 날짜 칸은 서울 시각 문자열) 1개, 30일 지난 파일은 휴지통.
+ *   점수 시트(DailyScore·WeeklyScore, 다시 계산 가능)·ReportHistory(그 자체가 보관함)는 뺀다.
+ *   되돌리기는 자동으로 하지 않는다 — 필요할 때 Claude가 이 파일을 읽어 시트와 비교해 고친다(CLAUDE.md 참고).
+ * 실패해도 동기화·인박스 처리에는 영향 없음(호출부 try/catch).
+ */
+const BACKUP_FOLDER_NAME_ = '바디리컴포지션 서버 백업';
+const BACKUP_KEEP_DAYS_ = 30;
+const BACKUP_SKIP_SHEETS_ = ['DailyScore', 'WeeklyScore', 'ReportHistory'];
+const BACKUP_FILE_RE_ = /^body-backup-(\d{4}-\d{2}-\d{2})\.json$/;
+function backupFolder_(){
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('BODY_BACKUP_FOLDER_ID');
+  if(id){ try{ const f = DriveApp.getFolderById(id); if(!f.isTrashed()) return f; }catch(e){} }
+  let parent = null;
+  try{ const it = DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()).getParents(); if(it.hasNext()) parent = it.next(); }catch(e){}
+  const folder = parent ? parent.createFolder(BACKUP_FOLDER_NAME_) : DriveApp.createFolder(BACKUP_FOLDER_NAME_);
+  props.setProperty('BODY_BACKUP_FOLDER_ID', folder.getId());
+  return folder;
+}
+function dailyServerBackup_(ss, force){
+  const tz = Session.getScriptTimeZone();
+  const now = new Date();
+  const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  const props = PropertiesService.getScriptProperties();
+  if(!force){
+    if(props.getProperty('BODY_BACKUP_DATE') === today) return null;
+    if(Number(Utilities.formatDate(now, tz, 'H')) < 3) return null;
+  }
+  const out = {app:'body-recomp', at: Utilities.formatDate(now, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), codeVersion: CODE_VERSION_, sheets:{}};
+  const counts = {};
+  ss.getSheets().forEach(sh => {
+    const name = sh.getName();
+    if(BACKUP_SKIP_SHEETS_.indexOf(name) !== -1) return;
+    const values = sh.getDataRange().getValues().map(row => row.map(v => (Object.prototype.toString.call(v) === "[object Date]") ? Utilities.formatDate(v, tz, "yyyy-MM-dd'T'HH:mm:ss") : v));
+    out.sheets[name] = values;
+    counts[name] = Math.max(0, values.length - 1);
+  });
+  const folder = backupFolder_();
+  const fname = 'body-backup-' + today + '.json';
+  const old = folder.getFilesByName(fname);
+  while(old.hasNext()) old.next().setTrashed(true); // 같은 날 다시 만들면(지금 백업) 새 것만 남김
+  const file = folder.createFile(fname, JSON.stringify(out), 'application/json');
+  file.setDescription(JSON.stringify(counts));
+  props.setProperty('BODY_BACKUP_DATE', today);
+  const cutoff = Utilities.formatDate(new Date(now.getTime() - BACKUP_KEEP_DAYS_ * 86400000), tz, 'yyyy-MM-dd');
+  const it = folder.getFiles();
+  while(it.hasNext()){
+    const f = it.next(); const m = BACKUP_FILE_RE_.exec(f.getName());
+    if(m && m[1] < cutoff) f.setTrashed(true);
+  }
+  return {name: fname, counts: counts};
+}
+function handleBackups_(now){
+  const json = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  let made = null, makeError = null;
+  if(now){
+    const cache = CacheService.getScriptCache();
+    if(cache.get('bkNow_')) makeError = '방금 백업했어요(10분에 한 번만)';
+    else {
+      try{ made = dailyServerBackup_(SpreadsheetApp.getActiveSpreadsheet(), true); cache.put('bkNow_', '1', 600); }
+      catch(e){ makeError = String(e && e.message || e); }
+    }
+  }
+  const list = [];
+  try{
+    const id = PropertiesService.getScriptProperties().getProperty('BODY_BACKUP_FOLDER_ID');
+    if(id){
+      const it = DriveApp.getFolderById(id).getFiles();
+      while(it.hasNext()){
+        const f = it.next(); const m = BACKUP_FILE_RE_.exec(f.getName());
+        if(!m) continue;
+        let counts = null; try{ counts = JSON.parse(f.getDescription() || 'null'); }catch(e){}
+        list.push({date: m[1], size: f.getSize(), url: f.getUrl(), counts: counts});
+      }
+    }
+  }catch(e){
+    return json({ok:true, list:[], made: made, makeError: makeError, reason:'백업 폴더를 읽지 못함: ' + String(e)});
+  }
+  list.sort((a,b) => b.date.localeCompare(a.date));
+  return json({ok:true, list: list, made: made, makeError: makeError, lastDate: PropertiesService.getScriptProperties().getProperty('BODY_BACKUP_DATE')});
+}
+
+/**
  * [2026-11-22 추가] 일일 레포트(Drive HTML 파일) 목록 — ?reports=1
  * Drive "바디리컴포지션 리포트" 폴더에서 가장 최근 수정된 30개 파일을 찾아, 같은 날짜 파일이 여러 개면
  * 날짜별로 묶어 그 안에서는 최신 수정본을 먼저 보여준다. 파일명이 REPORT_FILE_PATTERN_과 안 맞으면 날짜를 알 수 없어 건너뜀.
@@ -3580,7 +3669,8 @@ function doGet(e){
   if(e.parameter && e.parameter.recomputeScores) return handleRecomputeScores_(); // 2026-10-05-b: 앱 설정탭 버튼
   if(e.parameter && e.parameter.summary) return handleHubSummary_(ss); // 2026-10-16: 앱 허브용 읽기 전용 요약(인박스 처리·트리거 확인 없이 가볍게 응답)
   if(e.parameter && e.parameter.brief) return handleBrief_(ss, e); // 2026-11-22: 채팅 분석용 숫자 요약(쓰기·인박스 처리·점수 재계산 없이 가볍게 응답)
-  if(e.parameter && e.parameter.reports) return handleReports_(); // 2026-11-22: 일일 레포트(Drive) 목록, 읽기 전용
+  if(e.parameter && e.parameter.reports) return handleReports_();
+  if(e.parameter && e.parameter.backups) return handleBackups_(e.parameter.now); // 2026-12-04b: 서버 하루 백업 목록(읽기 전용, now=1이면 10분에 한 번 지금 백업) // 2026-11-22: 일일 레포트(Drive) 목록, 읽기 전용
   if(!light_){
     ensureTriggersInstalled_(); // 앱을 그냥 열기만 해도(=버튼을 누르지 않아도) 여전히 자동으로 한 번 더 확인(이중 안전장치)
     stage_('triggers');
@@ -3717,6 +3807,7 @@ function testTelegram(){
 function checkInboxTrigger(){
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   processInbox_(ss);
+  try{ dailyServerBackup_(ss, false); }catch(bkErr){ Logger.log('하루 백업 실패: ' + bkErr); } // 2026-12-04b: 하루 1번(새벽 3시 이후 첫 실행), 실패해도 인박스 처리와 무관
   try{ checkAnalysisLag_(); }catch(lagErr){ Logger.log('분석 누락 검사 실패: ' + lagErr); } // 2026-10-13
 }
 

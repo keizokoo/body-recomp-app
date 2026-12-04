@@ -593,7 +593,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-04-b (공개 코드 속 실제 기록 비우기: 처음 설치용 인바디·운동·식단·걸음수 견본을 지움 — 쓰던 기기와 시트 기록은 그대로, 새 기기는 시트에서 받음 / Code.gs 2026-12-04 그대로) · 이전: 2026-12-04-a (고친 값이 동기화 때 되돌아가는 문제 수정: 아직 시트로 못 올린 이 기기 수정은 지키고, 14일보다 오래된 기록도 최근에 고쳤으면 시트로 보냄. 설정 > 문제 해결에 "되돌아간 기록 찾기" 추가. 점수 계산 변경 없음, Code.gs 2026-12-04와 짝. 이전 빌드 내용은 설정 탭 "전체 변경 이력" 참고)';
+const APP_BUILD_VERSION = '2026-12-04-c (서버 하루 백업: 서버가 매일 새벽 시트 전체를 구글 드라이브 \'바디리컴포지션 서버 백업\' 폴더에 남기고 30일 보관, 설정 > 서버 하루 백업에서 목록 확인. 점수 계산 변경 없음, Code.gs 2026-12-04b와 짝) · 이전: 2026-12-04-b (공개 코드 속 실제 기록 비우기: 처음 설치용 인바디·운동·식단·걸음수 견본을 지움 — 쓰던 기기와 시트 기록은 그대로, 새 기기는 시트에서 받음 / Code.gs 2026-12-04 그대로). 이전 빌드 내용은 설정 탭 "전체 변경 이력" 참고';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1910,6 +1910,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-04-c','서버 하루 백업(앱3종 2차점검 4번) — 서버가 매일 새벽 3시 이후 시트 전체(인바디·운동·식단·걸음수 등, 점수 시트 제외)를 구글 드라이브 \'바디리컴포지션 서버 백업\' 폴더에 날짜별 파일로 남기고 30일 보관해요. 설정 > "서버 하루 백업"에서 목록을 보고 "지금 한 번 백업"도 할 수 있어요. 되돌리기는 Claude가 그 파일로 도와드려요. 점수 계산 변경 없음(Code.gs 2026-12-04b)'],
   ['2026-12-04-b','공개 코드 정리(앱3종 2차점검 3번) — 앱 코드에 처음 설치용으로 들어 있던 실제 인바디·운동·식단·걸음수 기록(2026년 6~7월)을 지웠어요. 쓰던 폰과 구글 시트 기록은 그대로이고, 새 폰은 시트에서 받아와요. 점수·계산·시트 변경 없음.'],
   ['2026-12-04-a','고친 값이 되돌아가는 문제 수정(앱3종 2차점검 B-1·B-2) — 앱에서 고친 걸음수, 채팅으로 올린 식단·인바디·운동을 고치면 다음 동기화 때 시트 옛 값으로 돌아가던 문제(시트 쪽에 수정 시각이 없으면 늘 시트 값이 이김)를 고침: 직전 동기화 뒤 이 기기에서 고친 기록은 이 기기 값을 쓰고, 서버(Code.gs 2026-12-04)는 걸음수 시트에 수정 시각 칸을 만들고 채팅 업로드 기록에 받은 시각을 적음. 날짜가 14일보다 오래된 기록도 최근 14일 안에 고쳤으면 시트로 보냄. 설정 > 문제 해결 "되돌아간 기록 찾기"로 이 기기 백업에서 예전에 되돌아간 값을 찾아 되살릴 수 있음. 점수 계산 변경 없음.'],
   ['2026-12-03-b','앱 안 브라우저 알림 정리(앱3종 교차분석 D5) — 설정의 "리마인더 알림"(브라우저 알림 허용하기) 칸과 앱을 열 때 뜨던 브라우저 알림 삭제. 같은 순간 홈 화면 맨 위 안내 배너(인바디 2일·저항운동 5일 공백)와 내용이 같았음. 배너는 그대로, 앱 밖 알림은 텔레그램이 담당.'],
@@ -6453,6 +6454,16 @@ function renderSettings(){
       </div>
     </section>
 
+    <section class="card">
+      <div class="section-label good">${secNum('06a5')}서버 하루 백업(최근 ${SRV_BK_KEEP_}일)</div>
+      <p class="p-dim">이 기기와 별개로, 서버가 매일 새벽 시트 전체를 구글 드라이브 '바디리컴포지션 서버 백업' 폴더에 1개씩 남겨요. 폰을 잃어버리거나 동기화가 잘못돼도 그날 상태로 되찾을 수 있어요(되돌릴 일이 생기면 날짜와 함께 Claude에게 말씀해 주세요).</p>
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="btn btn-sm" onclick="loadSrvBackups(false)" ${srvBkUi_.busy?'disabled':''}>${srvBkUi_.busy?'불러오는 중…':'☁ 백업 목록 보기'}</button>
+        <button class="btn btn-ghost btn-sm" onclick="loadSrvBackups(true)" ${srvBkUi_.busy?'disabled':''}>지금 한 번 백업</button>
+      </div>
+      ${srvBackupsHtml_()}
+    </section>
+
     ${trashSectionHtml_()}
 
     <section class="card">
@@ -7561,6 +7572,45 @@ function pushBackupHistory_(snapshot, label, minGapMs){
 // 2026-12-04-a(앱3종 2차점검 B-1 후속): 예전 병합 규칙 때문에 되돌아간 값을 이 기기 백업 이력에서 찾는다(읽기 전용, 되살리기는 항목별 버튼).
 // 기준: 백업 속 기록에 수정 시각이 있고, 지금 같은 날짜 기록은 시각이 없거나 더 오래됐으며, 값이 다름. 날짜마다 가장 최근에 고친 값 1개만.
 const REVERT_FIELDS_ = {steps:['steps'], meals:['calories','protein','carbs'], inbody:['weight','muscle','fat','fatPct']};
+/* 2026-12-04-c 추가(앱3종 2차점검 4번 B-3): 서버 하루 백업 목록 — Code.gs dailyServerBackup_가 매일 새벽 Drive에 남긴 JSON 목록을
+   ?backups=1(읽기 전용)로 받아 보여줌. "지금 한 번 백업"은 now=1(서버가 10분에 한 번만 허용). 되돌리기는 앱에서 하지 않음. */
+const SRV_BK_KEEP_ = 30;
+let srvBkUi_ = {busy:false, list:null, msg:null, error:null};
+async function loadSrvBackups(now){
+  const url = (localStorage.getItem(LS_KEYS.cloudurl)||'').trim();
+  if(!url){ alert('먼저 클라우드 동기화 URL을 저장해주세요.'); return; }
+  srvBkUi_ = {busy:true, list:srvBkUi_.list, msg:null, error:null};
+  render();
+  try{
+    const res = await fetchWithTimeout(url + (url.includes('?')?'&':'?') + 'backups=1' + (now ? '&now=1' : '') + '&ts=' + Date.now(), {}, SYNC_TIMEOUT_MS);
+    const data = await res.json();
+    if(!data.ok || !Array.isArray(data.list)) throw new Error(data.error || '서버가 아직 이 기능을 모르는 버전이에요(서버 반영 뒤 다시 시도)');
+    let msg = data.reason || null;
+    if(now) msg = data.made ? '✅ 방금 백업했어요.' : ('백업하지 못했어요: ' + (data.makeError || '알 수 없는 이유'));
+    srvBkUi_ = {busy:false, list:data.list, msg, error:null};
+  }catch(e){
+    srvBkUi_ = {busy:false, list:srvBkUi_.list, msg:null, error:(e && e.message ? e.message : String(e))};
+  }
+  render();
+}
+function srvBackupsHtml_(){
+  const u = srvBkUi_;
+  let h = '';
+  if(u.error) h += `<div class="msg-error" style="margin-top:8px;">불러오지 못했어요: ${esc(u.error)}</div>`;
+  if(u.msg) h += `<div class="note-box" style="margin-top:8px;">${esc(u.msg)}</div>`;
+  if(!u.list) return h;
+  if(!u.list.length) return h + `<div class="p-dim" style="font-size:11.5px; margin-top:8px;">아직 서버 백업이 없어요. 서버 반영 뒤 다음 새벽부터 쌓여요("지금 한 번 백업"으로 바로 만들 수도 있어요).</div>`;
+  const LBL = {InBody:'인바디', Workouts:'운동', Meals:'식단', Steps:'걸음'};
+  return h + `<div style="margin-top:8px;">` + u.list.map(x => {
+    const c = x.counts || {};
+    const parts = Object.keys(LBL).filter(k => c[k] != null).map(k => `${LBL[k]} ${c[k]}`).join(' · ');
+    const kb = Math.max(1, Math.round((Number(x.size)||0)/1024));
+    return `<div style="display:flex; align-items:center; justify-content:space-between; padding:7px 0; border-bottom:1px solid var(--border); font-size:12px;">
+      <div><div style="font-weight:600;">${esc(x.date)}</div><div class="p-dim" style="font-size:10.5px;">${esc(parts)}${parts?' · ':''}약 ${kb}KB</div></div>
+      ${x.url ? `<a class="btn btn-ghost btn-sm" href="${esc(x.url)}" target="_blank" rel="noopener">드라이브에서 보기</a>` : ''}
+    </div>`;
+  }).join('') + `</div>`;
+}
 let revertFindUi_ = {ran:false, at:null, items:[]};
 function revertFindScan_(){
   const best = {};
