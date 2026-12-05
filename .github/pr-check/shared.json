@@ -8,7 +8,7 @@
     "sw.js#공통 본문": "// ── 아래는 세 앱(마이라이프·바디·머니트레일) 공통 본문"
   },
   "files": {
-    ".github/pr-check/check.mjs": "8c0b3afe847e6dd4",
+    ".github/pr-check/check.mjs": "f46a106634d3d7aa",
     ".github/pr-check/golden-lib.mjs": "9328572d3c183d85",
     ".github/workflows/pr-check.yml": "9fe4fe76a26788f1",
     ".github/deploy-watch/watch.mjs": "754d9e5c13045a2e",

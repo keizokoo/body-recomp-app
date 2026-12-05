@@ -10,6 +10,7 @@
  *   아래 맨 처음에 맨 위 폴더로 옮겨 가므로, 어디서 실행해도 같은 결과가 나온다.
  * - [2026-12-03] 6) 계산 기준값 테스트(golden.mjs) 추가.
  * - [2026-12-04] 7) 세 저장소 공통 파일 대조(shared.json, 앱3종 2차점검 E-1) 추가.
+ * - [2026-12-05] 5-2) 공개 저장소 문서 속 내부 번호·메일 주소 경고(앱3종 2차점검 C-6) 추가.
  */
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
@@ -137,6 +138,33 @@ for (const f of [...(CONFIG.htmlFiles || []), ...(CONFIG.jsFiles || [])]) {
   if (hits.length) warn(`\`${f}\`에 새로 추가된 줄에 키·토큰 이름의 변수에 긴 문자열을 바로 대입한 곳이 있어요(오탐 가능, 눈으로 확인 필요): ${[...new Set(hits)].slice(0, 5).join(', ')}`);
 }
 if (!warnings.some(w => w.level === 'warn' && /키·토큰/.test(w.text))) info('새로 추가된 줄에서 키·토큰 이름에 긴 문자열을 바로 대입한 곳 없음');
+
+// 5-2) 공개 저장소 문서 속 내부 정보(앱3종 2차점검 C-6, 2026-12-05) — 추가된 줄만, 경고만(병합은 막지 않음).
+// 공개 저장소(shared.json publicRepos: 마이라이프·바디)의 .md 문서에 구글 시트·드라이브 파일 번호, Claude 대화·예약 번호,
+// 메일 주소가 새로 들어가면 알린다. 이런 번호는 Drive·예약 목록에서 이름으로 찾으면 되므로 문서에는 이름만 적는다.
+// (git 커밋 번호처럼 소문자 16진수만 있는 값은 걸리지 않게, 파일 번호는 대문자가 섞인 경우만 본다.)
+{
+  let selfRepo = process.env.GITHUB_REPOSITORY || '';
+  if (!selfRepo) { try { selfRepo = (execSync('git config --get remote.origin.url').toString().match(/([\w.-]+\/[\w.-]+?)(?:\.git)?\s*$/) || [])[1] || ''; } catch {} }
+  let pubRepos = [];
+  try { pubRepos = JSON.parse(readFileSync(new URL('./shared.json', import.meta.url), 'utf8')).publicRepos || []; } catch {}
+  if (selfRepo && pubRepos.some(r => selfRepo.endsWith(r.split('/')[1]))) {
+    let mdFiles = [];
+    try { mdFiles = execSync(`git diff --name-only ${BASE_REF}...HEAD`).toString('utf8').split('\n').filter(f => /\.md$/i.test(f) && existsSync(f)); } catch {}
+    const PRIVATE_RES = [
+      [/\b1[A-Za-z0-9_-]{24,}\b/g, s => /[A-Z]/.test(s) && /[a-z]/.test(s)],   // 구글 시트·드라이브 파일 번호
+      [/\bsession_[A-Za-z0-9]{10,}/g, () => true],                               // Claude 대화 번호
+      [/\btrig_[A-Za-z0-9]{10,}/g, () => true],                                  // 예약 작업 번호
+      [/[\w.+-]+@(?:gmail|naver|daum|kakao|hanmail|outlook|hotmail)\.[a-z.]+/gi, () => true], // 개인 메일 주소
+    ];
+    const found = [];
+    for (const f of mdFiles) {
+      addedLines(f).forEach(line => PRIVATE_RES.forEach(([re, keep]) => (line.match(re) || []).filter(keep).forEach(m => found.push(`${f}: ${m.slice(0, 6)}…`))));
+    }
+    if (found.length) warn(`공개 저장소 문서에 내부 번호·메일 주소로 보이는 값이 새로 들어갔어요(오탐 가능, 눈으로 확인): ${[...new Set(found)].slice(0, 5).join(', ')} — 번호 대신 이름만 적어 주세요(C-6).`);
+    else info('공개 저장소 문서에 새로 들어간 내부 번호·메일 주소 없음');
+  }
+}
 
 // 6) 계산 기준값 테스트(N1, 2026-12-03) — 옆에 golden.mjs가 있으면 실행한다(저장소마다 내용이 다름, 가짜 예시 데이터).
 // 점수·금액 계산을 바꾼 PR이 손계산으로 확인해 둔 기준값을 바꾸면 여기서 ⚠️로 알린다.
