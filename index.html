@@ -128,7 +128,7 @@ header.topbar{padding:24px 0 4px;}
 .btn-primary:hover{filter:brightness(1.05); transform:translateY(-1px);}
 .btn-ghost{background:transparent; border-color:transparent; color:var(--text-dim); box-shadow:none;}
 .btn-ghost:hover{background:var(--panel-alt); color:var(--text); box-shadow:none; transform:none;}
-.btn-sm{padding:8px 14px; font-size:12.5px;}
+.btn-sm{padding:8px 14px; font-size:12.5px; white-space:nowrap; flex-shrink:0;}
 .btn.danger{color:var(--c-warn); border-color:var(--c-warn-soft);}
 .btn-row{display:flex; gap:8px; flex-wrap:wrap;}
 .sync-badge{font-size:12px; font-weight:700; padding:6px 12px; border-radius:14px; white-space:pre-line; overflow-wrap:anywhere; word-break:keep-all; line-height:1.55; display:inline-block; max-width:100%; box-sizing:border-box;} /* 2026-11-11-a: 서버 단계별 시간이 길어져도 카드 안에서 줄바꿈(예전엔 nowrap이라 한 줄로 화면 밖까지 나갔음) */
@@ -153,7 +153,7 @@ nav.tabs button:hover:not(.active){color:var(--text);}
 main{padding-top:12px; display:flex; flex-direction:column; gap:26px;}
 
 .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow-sm);}
-.section-label{font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--text-faint); margin-bottom:12px; display:flex; align-items:center; gap:8px;}
+.section-label{font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--text-faint); margin-bottom:12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; row-gap:2px;}
 .section-label.good{color:var(--c-good);}
 .sec-num{display:none; font-family:var(--font-mono); font-size:12px; color:var(--sec-num-color); border:1px solid var(--border); border-radius:4px; padding:1px 6px;}
 
@@ -228,7 +228,7 @@ main{padding-top:12px; display:flex; flex-direction:column; gap:26px;}
 .sl-list{padding:4px 14px;}
 .sl-li{display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-soft); font-size:13px;}
 .sl-li:last-child{border-bottom:none;}
-.sl-li .l{color:var(--text-dim);} .sl-li .v{font-family:var(--font-mono); font-weight:600; text-align:right;}
+.sl-li .l{color:var(--text-dim); white-space:nowrap; flex-shrink:0;} .sl-li .v{min-width:0;} /* 2026-12-05: 왼쪽 이름이 두 줄로 쪼개지지 않게 — 긴 설명은 오른쪽에서 줄바꿈 */ .sl-li .v{font-family:var(--font-mono); font-weight:600; text-align:right;}
 .sl-li .s{display:block; font-size:12px; color:var(--text-faint); font-weight:400; margin-top:1px;}
 .insight-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:12px;}
 @media(min-width:720px){.insight-grid{grid-template-columns:repeat(3,1fr);}}
@@ -335,6 +335,7 @@ input.inline-edit-input{width:64px; background:var(--panel); border:1.5px solid 
 
 .guide-list{display:flex; flex-direction:column; gap:14px;}
 .guide-item{display:flex; gap:13px; font-size:13.5px; line-height:1.7; color:var(--text-dim);}
+.guide-txt{flex:1; min-width:0;} /* 2026-12-05: 글과 굵은 글씨가 따로 칸이 되어 한 글자씩 세로로 내려가던 것 — 한 덩어리로 */
 .guide-num{font-family:var(--font-display); font-weight:700; color:var(--c-accent); flex-shrink:0; font-size:13px; padding-top:1px;}
 
 /* MODAL */
@@ -498,7 +499,7 @@ textarea.ai-textarea:focus{outline:none; border-color:var(--c-gauge-from);}
 .tg-big{font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px;}
 .tg-eq{font-size:12px; color:var(--text-dim); margin:2px 0 8px;}
 .tg-eq b{color:var(--text);}
-.tg-row{display:grid; grid-template-columns:62px 1fr auto; gap:8px; align-items:center; font-size:12.5px; margin-top:7px;}
+.tg-row{display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center; font-size:12.5px; margin-top:7px;}
 .tg-row .rm-bar{margin:0;}
 .tg-n{font-family:var(--font-mono); font-size:12px; color:var(--text-dim); white-space:nowrap;}
 .tg-n b{color:var(--text);}
@@ -539,6 +540,14 @@ textarea.ai-textarea:focus{outline:none; border-color:var(--c-gauge-from);}
   .mini-btn{min-height:40px; min-width:44px; padding:6px 12px;}
   .mini-btn + .mini-btn{margin-left:8px;}
 }
+
+/* 2026-12-05 줄바꿈 정리(사용 편의 1차 후속, 정희님 캡처): 짧은 이름·날짜·버튼이 두 줄로 쪼개지지 않게.
+   표 칸은 한 줄로 두고 표 바깥 상자에서 좌우로 넘긴다(긴 설명 칸 .ex-reason·.wrap-ok는 줄바꿈 허용). */
+.btn{white-space:nowrap;}
+.tg-label{white-space:nowrap;}
+.sl-trackfoot span{white-space:nowrap;}
+table.data-table td{white-space:nowrap;}
+table.data-table td.wrap-ok, table.data-table td .ex-reason{white-space:normal;}
 </style>
 </head>
 <body>
@@ -601,7 +610,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-05-a (사용 편의 1차: 12px보다 작던 글자를 12px로(그래프 눈금은 그대로), 폰에서 탭·작은 버튼 40px, 영어·약어를 한글로. 점수·계산·서버 변경 없음, Code.gs 2026-12-05a와 짝)';
+const APP_BUILD_VERSION = '2026-12-05-b (줄바꿈 정리: 추천 가이드가 한 글자씩 세로로 내려가던 것, 운동 요약 이름 두 줄, 투여 표 첫 칸 5줄, 버튼·표 날짜·짧은 이름이 두 줄로 쪼개지던 것 정리. 점수·계산·데이터 변경 없음)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1918,6 +1927,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-05-b','줄바꿈 정리(사용 편의 1차 후속, 정희님 캡처) — 추천 가이드 글이 한 글자씩 세로로 내려가던 것, 운동 요약 왼쪽 이름이 두 줄로 쪼개지던 것, 투여 후 경과일 표 첫 칸이 5줄이던 것(날짜는 아래 한 줄로), "표시 중 · 끄기" 같은 버튼 글자, 표 안 날짜·짧은 이름, 오늘 칼로리·단백질 이름, 정체 점검 이름이 두 줄로 쪼개지던 것 정리. 제목 옆 회색 설명은 길면 다음 줄로. 점수·계산·데이터 변경 없음.'],
   ['2026-12-05-a','사용 편의 1차(11/17 만든 것을 지금 화면에 다시 맞춤) — 12px보다 작던 글자를 12px로(그래프 눈금 글자는 그대로), 폰에서 탭·작은 버튼 최소 40px·수정/삭제 버튼 간격 넓힘, "Work Out"→"운동"·"Live Tracking"→"현재 상태"·"MA7"→"7일 평균"·"BMR"→"기초대사량"·"Apps Script 웹앱 URL"→"시트 연결 주소". 점수·계산·데이터 변경 없음.'],
   ['2026-12-04-e','서버 1분 확인 실행 시간 기록(앱3종 2차점검 D-2) — 서버가 1분마다 채팅 업로드를 확인하는 일이 하루 1,440번 도는데, 구글 개인 계정은 정기 실행이 하루 약 90분까지라 한 번에 오래 걸리면 저녁 요약 등 다른 알림이 멈출 수 있음. 실제 시간을 재서 "전체 상태 점검" 아래에 하루 횟수·평균·합계를 보여 주고, 하루 45분을 넘으면 텔레그램으로 알림. 확인 주기(1분)·점수 변경 없음. Code.gs 2026-12-04c와 짝.'],
   ['2026-12-04-d','앱 껍데기 정리(앱3종 2차점검 A-2) — 인터넷이 안 될 때 보여 줄 저장본을 세 앱이 같은 방식으로 관리. 홈 화면 바로가기(식단·운동·인바디)로 인터넷 없이 열면 빈 화면이 뜨던 문제 수정, 온라인이면 브라우저 임시 저장도 건너뛰고 항상 최신 화면. 점수·데이터 변경 없음'],
@@ -2697,10 +2707,10 @@ function auxFormHtml_(days){
     <details style="margin-top:6px; font-size:12px;"><summary style="cursor:pointer; color:var(--c-accent, var(--text)); font-weight:600;">쉬는 시간 기준 (친업 3분 · 매달리기 2분)</summary>
       <div class="dim" style="font-size:12px; line-height:1.6; margin-top:6px;">
         <table class="data-table" style="width:100%; font-size:12px;"><thead><tr><th style="text-align:left">구간</th><th>쉬는 시간</th><th style="text-align:left">목적</th></tr></thead><tbody>
-          <tr><td style="text-align:left">친업 1→2세트</td><td class="mono">3분</td><td style="text-align:left">근력·그립 회복</td></tr>
-          <tr><td style="text-align:left">친업 2→3세트</td><td class="mono">3분</td><td style="text-align:left">정상 반복 유지</td></tr>
-          <tr><td style="text-align:left">친업 3세트 → 매달리기</td><td class="mono">2~3분</td><td style="text-align:left">호흡·악력 회복</td></tr>
-          <tr><td style="text-align:left">매달리기 1→2세트</td><td class="mono">2분</td><td style="text-align:left">그립 지구력 회복</td></tr></tbody></table>
+          <tr><td class="wrap-ok" style="text-align:left">친업 1→2세트</td><td class="mono">3분</td><td style="text-align:left">근력·그립 회복</td></tr>
+          <tr><td class="wrap-ok" style="text-align:left">친업 2→3세트</td><td class="mono">3분</td><td style="text-align:left">정상 반복 유지</td></tr>
+          <tr><td class="wrap-ok" style="text-align:left">친업 3세트 → 매달리기</td><td class="mono">2~3분</td><td style="text-align:left">호흡·악력 회복</td></tr>
+          <tr><td class="wrap-ok" style="text-align:left">매달리기 1→2세트</td><td class="mono">2분</td><td style="text-align:left">그립 지구력 회복</td></tr></tbody></table>
         <div style="margin-top:8px;"><b>시작 루틴(주 2회)</b></div>
         <div>친업 6~8회 · RIR 2~3 × 3세트(녹색 밴드) → 매달리기 30~35초 × 2세트</div>
         <div style="margin-top:8px;"><b>쉬는 시간 조절 기준</b></div>
@@ -3281,7 +3291,7 @@ function goalStallHtml_(){
   const endMs = isoToMs_(today) - 86400000; // 오늘(진행 중)은 제외
   const dates = []; for(let i=DAYS-1; i>=0; i--) dates.push(toLocalISO(new Date(endMs - i*86400000)));
   const from = dates[0], to = dates[dates.length-1];
-  const row = (l, v) => `<div style="display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--border-soft); font-size:12px;"><span style="font-weight:600;">${l}</span><span class="mono" style="text-align:right;">${v}</span></div>`;
+  const row = (l, v) => `<div style="display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--border-soft); font-size:12px;"><span style="font-weight:600; white-space:nowrap;">${l}</span><span class="mono" style="text-align:right;">${v}</span></div>`;
   const head = `<div style="margin-top:12px; padding-top:8px; border-top:1px dashed var(--border); font-size:12px; font-weight:700;">🔎 정체 점검 <span class="dim" style="font-weight:500;">· 최근 4주(${from.slice(5)}~${to.slice(5)}) 숫자</span></div>`;
   const dstr = r => String((r && r.date) || '').slice(0,10);
   const kc = m => Number(m.calories) || 0;
@@ -4554,7 +4564,7 @@ function renderDoseDayIntake_(){
       if(k >= 1){ sum += Number(m.calories); n++; }
       return `<td class="mono">${Math.round(Number(m.calories))}${sp ? '*' : ''}</td>`;
     }).join('');
-    return `<tr><td>${d.cycle}차 <span class="dim">${d.date.slice(5)}${gap ? ' · '+gap+'일 간격' : ''}</span></td>${cells}<td class="mono"><b>${n ? Math.round(sum/n) : '—'}</b>${n ? ` <span class="dim">(${n}일)</span>` : ''}</td></tr>`;
+    return `<tr><td style="white-space:nowrap;">${d.cycle}차<div class="dim" style="font-size:12px;">${d.date.slice(5)}${gap ? ' · '+gap+'일' : ''}</div></td>${cells}<td class="mono"><b>${n ? Math.round(sum/n) : '—'}</b>${n ? ` <span class="dim">(${n}일)</span>` : ''}</td></tr>`;
   }).join('');
   return `<section class="card">
     <div class="section-label">${secNum('03f')}투여 후 경과일별 섭취 칼로리 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 최근 5차수, 투여일=D0</span></div>
@@ -6256,11 +6266,11 @@ function renderGoal(){
           const proteinMid = Math.round((PROTEIN_TARGET.min+PROTEIN_TARGET.max)/2);
           const proteinKcal = proteinMid*4;
           const remainKcal = midCal - proteinKcal;
-          return `<div class="guide-item"><span class="guide-num">01</span>칼로리는 하루가 아니라 <b>이번 주 평균 ${_kt.mid.toLocaleString()}kcal(${_kt.low.toLocaleString()}~${_kt.high.toLocaleString()})</b>로 보세요(기본 2,050 + 운동 가산 ${_kt.add}, 가산 규칙: 그 주 운동 합계가 2,300kcal를 넘으면 초과분의 60%를 하루 평균으로 나눠 더함 — 이번 주 운동 ${_kt.eat.toLocaleString()}kcal). 6/29~11/2 인바디 변화와 식단 평균으로 구한 유지 칼로리가 약 2,190kcal였고, 체지방을 주 0.14kg 줄이는 계획(하루 약 −150kcal)을 뺀 값이에요. 단백질 ${proteinMid}g(${proteinKcal}kcal)을 먼저 채우고 남은 약 ${remainKcal.toLocaleString()}kcal을 탄수·지방에 자유롭게 나누면 돼요(탄수 목표는 따로 없어요). 4주마다 실제 체지방 변화로 ±100kcal씩 다시 맞춰요.</div>`;
+          return `<div class="guide-item"><span class="guide-num">01</span><div class="guide-txt">칼로리는 하루가 아니라 <b>이번 주 평균 ${_kt.mid.toLocaleString()}kcal(${_kt.low.toLocaleString()}~${_kt.high.toLocaleString()})</b>로 보세요(기본 2,050 + 운동 가산 ${_kt.add}, 가산 규칙: 그 주 운동 합계가 2,300kcal를 넘으면 초과분의 60%를 하루 평균으로 나눠 더함 — 이번 주 운동 ${_kt.eat.toLocaleString()}kcal). 6/29~11/2 인바디 변화와 식단 평균으로 구한 유지 칼로리가 약 2,190kcal였고, 체지방을 주 0.14kg 줄이는 계획(하루 약 −150kcal)을 뺀 값이에요. 단백질 ${proteinMid}g(${proteinKcal}kcal)을 먼저 채우고 남은 약 ${remainKcal.toLocaleString()}kcal을 탄수·지방에 자유롭게 나누면 돼요(탄수 목표는 따로 없어요). 4주마다 실제 체지방 변화로 ±100kcal씩 다시 맞춰요.</div></div>`;
         })()}
-        <div class="guide-item"><span class="guide-num">02</span>tirzepatide DEXA 임상연구(SURMOUNT-1, Look et al. 2025, Diabetes Obes Metab)의 실측치로 계산하면 체중 -21.3% 대비 제지방량 -10.9%, 비율 0.51이에요. 지금 정희님의 골격근 비율은 ${muscleAssess.muscleLoss<=0 ? '0 (감소 없음)' : fmt(muscleAssess.ratio,2)}로 ${muscleAssess.tone==='good' ? '0.51보다 뚜렷이 낮아 근육을 잘 보존하고 있어요' : muscleAssess.tone==='neutral' ? '0.51 이내로 임상 기준 범위 안이에요' : '0.51을 넘어 저항운동 볼륨과 단백질 섭취를 점검할 필요가 있어요'}. 이 비율을 0.51 아래로 유지하는 게 목표예요.</div>
-        <div class="guide-item"><span class="guide-num">03</span>체지방률의 일일 변화는 BIA 특성상 수분·글리코겐 상태에 따라 흔들릴 수 있습니다. 하루 단위 반등에 일희일비하지 말고 7일 이동평균으로 추세를 판단하세요. 현재 추세는 ${maTrendDelta<=0?'하락(개선) 중':'상승(정체) 중'}입니다.</div>
-        <div class="guide-item"><span class="guide-num">04</span>단백질은 하루 <b>${PROTEIN_TARGET.min}~${PROTEIN_TARGET.max}g</b>을 목표로 하세요(총 단백질 1.62g/kg 이상은 근육 증가가 더 늘지 않고, 제지방 57kg×2.3g≈131g이에요. 점수 체크 기준은 120g 이상). 총 칼로리가 같다면 탄수화물·지방 비율 자체는 지방감량에 큰 영향이 없지만(Hall et al. 2015), 단백질을 이 범위로 올리면 포만감·근손실 방어·식이성 발열효과 측면에서 유리해요.</div>
+        <div class="guide-item"><span class="guide-num">02</span><div class="guide-txt">tirzepatide DEXA 임상연구(SURMOUNT-1, Look et al. 2025, Diabetes Obes Metab)의 실측치로 계산하면 체중 -21.3% 대비 제지방량 -10.9%, 비율 0.51이에요. 지금 정희님의 골격근 비율은 ${muscleAssess.muscleLoss<=0 ? '0 (감소 없음)' : fmt(muscleAssess.ratio,2)}로 ${muscleAssess.tone==='good' ? '0.51보다 뚜렷이 낮아 근육을 잘 보존하고 있어요' : muscleAssess.tone==='neutral' ? '0.51 이내로 임상 기준 범위 안이에요' : '0.51을 넘어 저항운동 볼륨과 단백질 섭취를 점검할 필요가 있어요'}. 이 비율을 0.51 아래로 유지하는 게 목표예요.</div></div>
+        <div class="guide-item"><span class="guide-num">03</span><div class="guide-txt">체지방률의 일일 변화는 BIA 특성상 수분·글리코겐 상태에 따라 흔들릴 수 있습니다. 하루 단위 반등에 일희일비하지 말고 7일 이동평균으로 추세를 판단하세요. 현재 추세는 ${maTrendDelta<=0?'하락(개선) 중':'상승(정체) 중'}입니다.</div></div>
+        <div class="guide-item"><span class="guide-num">04</span><div class="guide-txt">단백질은 하루 <b>${PROTEIN_TARGET.min}~${PROTEIN_TARGET.max}g</b>을 목표로 하세요(총 단백질 1.62g/kg 이상은 근육 증가가 더 늘지 않고, 제지방 57kg×2.3g≈131g이에요. 점수 체크 기준은 120g 이상). 총 칼로리가 같다면 탄수화물·지방 비율 자체는 지방감량에 큰 영향이 없지만(Hall et al. 2015), 단백질을 이 범위로 올리면 포만감·근손실 방어·식이성 발열효과 측면에서 유리해요.</div></div>
       </div>
     </section>
   `;
@@ -6276,7 +6286,7 @@ function renderSettings(){
   return `
     <section class="card">
       <div class="section-label good">${secNum('05a')}탭 표시 설정</div>
-      <div style="display:flex; align-items:center; justify-content:space-between;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
         <div>
           <div style="font-size:13.5px; font-weight:600; color:var(--text);">추적관리 탭</div>
           <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">마운자로 투여 차수별 인바디 변화 — 평소엔 숨기고 필요할 때만 켜서 보기</div>
