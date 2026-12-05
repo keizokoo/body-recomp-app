@@ -612,7 +612,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-05-d (대시보드 맨 위 "📷 인바디 캡처 읽기" 버튼 — 인바디 입력창이 운동 탭 안에만 있어 찾기 어려웠음. 누르면 바로 캡처 고르기. 점수·계산·서버 변경 없음)';
+const APP_BUILD_VERSION = '2026-12-05-e (식단 입력창 "🍽 내 음식에서 더하기" — 예전에 먹은 음식·즐겨찾기를 골라 양만 정하면 그 날 구성 항목에 더해지고 합계는 구성 항목에서 다시 계산. 즐겨찾기도 구성 항목에 남김. 점수·서버 변경 없음)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1929,6 +1929,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-05-e','기록 빠르게 넣기 B — 식단 입력창에 "🍽 내 음식에서 더하기": 즐겨찾기 + 지금까지 식단 구성 항목에서 이름별 최근 값(많이 먹은 순, 검색), 양(½·1·1½·2·3) 고르면 그 날 구성 항목에 한 줄 더하고 하루 합계는 구성 항목 합계로 다시 계산(구성 없이 합계만 있던 날은 "이전 입력 합계" 한 줄로 먼저 보존, 원래 합계가 구성과 달랐던 날은 차이를 지키려고 더하기만). 그 날 구성 목록에서 ✕로 빼기, 목록에 없는 음식은 [Claude에게 묻기] 질문 글 복사. 즐겨찾기 버튼도 구성 항목에 남게 바꿈(합계만 더해 채팅 업로드와 섞이면 사라질 수 있었음), 입력창이 열린 채 더하면 칸도 새 합계로(옛 합계로 덮어쓰던 숨은 문제). 점수·시트·서버 변경 없음.'],
   ['2026-12-05-d','대시보드 맨 위(현재 상태 카드 오른쪽)에 "📷 인바디 캡처 읽기" 버튼 — 기록 추가 창이 운동 탭의 "+ 운동 기록 추가"·홈 화면 아이콘 길게 누르기로만 열려 인바디 입력 칸을 찾기 어려웠음. 누르면 인바디 입력창이 열리며 바로 사진 고르기. 점수·계산·서버 변경 없음'],
   ['2026-12-05-c','인바디 앱 캡처에서 읽기 — 인바디 입력창 📷 버튼으로 인바디 앱 상세 화면 캡처를 고르면 휴대폰 안에서 체중·골격근·체지방·체지방률·기초대사량·유형을 읽고, 체지방률·기초대사량 검산과 직전 측정 비교가 모두 맞으면 바로 등록(화면 아래 되돌리기 20초), 어긋나면 확인할 칸을 보여 줌. 점수·계산·서버 변경 없음'],
   ['2026-12-05-b','줄바꿈 정리(사용 편의 1차 후속, 정희님 캡처) — 추천 가이드 글이 한 글자씩 세로로 내려가던 것, 운동 요약 왼쪽 이름이 두 줄로 쪼개지던 것, 투여 후 경과일 표 첫 칸이 5줄이던 것(날짜는 아래 한 줄로), "표시 중 · 끄기" 같은 버튼 글자, 표 안 날짜·짧은 이름, 오늘 칼로리·단백질 이름, 정체 점검 이름이 두 줄로 쪼개지던 것 정리. 제목 옆 회색 설명은 길면 다음 줄로. 점수·계산·데이터 변경 없음.'],
@@ -3539,7 +3540,7 @@ function render(){
 }
 function tabBtn(key,label){ return `<button class="${state.tab===key?'active':''}" onclick="setTab('${key}')">${label}</button>`; }
 function setTab(t){ state.tab=t; render(); }
-function openModal(kind){ modalState.open=true; modalState.kind=kind||'inbody'; modalState.status='manual'; modalState.form={date:todayISO()}; modalState.error=''; modalState.editId=null; modalState.volDirty=false; modalState.origVolume=null; modalState.exerciseRows = modalState.kind==='workout' ? [{}] : []; modalState.workoutJsonText=''; modalState.ocrIssues=null; modalState.ocrMsg=''; render(); }
+function openModal(kind){ modalState.mqPick=null; modalState.mqQuery=''; modalState.open=true; modalState.kind=kind||'inbody'; modalState.status='manual'; modalState.form={date:todayISO()}; modalState.error=''; modalState.editId=null; modalState.volDirty=false; modalState.origVolume=null; modalState.exerciseRows = modalState.kind==='workout' ? [{}] : []; modalState.workoutJsonText=''; modalState.ocrIssues=null; modalState.ocrMsg=''; render(); }
 function closeModal(){ modalState.open=false; render(); }
 /* =========================================================
    2026-12-05-c: 인바디 앱 캡처 읽기(정희님 "추천대로" — 검산이 모두 맞으면 바로 등록 + 화면 아래 되돌리기).
@@ -3675,6 +3676,7 @@ function ibOcrUndoBar_(rec){
 // 인바디·식단은 날짜당 1건이라 saveRecord()의 날짜 기준 교체 로직이 그대로 "수정"으로 동작하고,
 // 운동만 하루 여러 건이 가능해서 editId로 정확히 그 항목만 특정해 교체한다.
 function openEditModal(kind, rec){
+  modalState.mqPick = null; modalState.mqQuery = '';
   modalState.open = true;
   modalState.kind = kind;
   modalState.status = 'manual';
@@ -7929,13 +7931,7 @@ function renderModal(){
         ${field('bmr','기초대사량 BMR (kcal, 선택)', f.bmr)}
       ` : ''}
       ${modalState.kind==='meal' ? `
-        ${state.favorites.length ? `
-        <div class="field"><label>즐겨찾기로 빠르게 더하기</label>
-          <div class="fav-chip-row">
-            ${state.favorites.map(fv => `<button type="button" class="fav-chip" onclick="quickAddFavorite('${fv.id}','${f.date||todayISO()}')">${esc(fv.name)} <span class="fav-macro">${fv.calories}kcal·P${fv.protein}g</span></button>`).join('')}
-          </div>
-          <div class="note-box" style="margin-top:6px;">누르면 이 모달을 안 거치고 바로 해당 날짜 식단에 합산돼요. 자세히 적으려면 아래 칸을 직접 입력하세요.</div>
-        </div>` : ''}
+        ${mqHtml_(f.date||todayISO())}
         ${field('description','내용 요약', f.description)}
         ${field('calories','칼로리 (kcal)', f.calories)}
         ${field('protein','단백질 (g)', f.protein)}
@@ -8172,27 +8168,133 @@ function importWorkoutJSON(){
   closeModal();
   render();
 }
-// 2026-08-13 추가: 즐겨찾기 음식을 오늘 식단에 원클릭으로 합산. 식단은 날짜당 1건(하루 총합)
-// 구조라, 모달을 열지 않고 오늘 레코드를 찾아 없으면 새로 만들고 있으면 매크로만 더한다.
+// 2026-12-05-e(기록 빠르게 넣기 B): 즐겨찾기도 '내 음식 빠른 추가'와 같은 길로 — 합계만 더하던 것을
+// 구성 항목(items)에도 남겨, 채팅 업로드(items 합계가 원본)와 섞여도 즐겨찾기분이 사라지지 않게 한다.
 function quickAddFavorite(favId, targetDate){
   const fav = state.favorites.find(f=>f.id===favId);
   if(!fav) return;
-  const date = targetDate || todayISO();
-  const existing = state.meals.find(m=>m.date===date);
-  if(existing){
-    existing.calories = (existing.calories||0) + (fav.calories||0);
-    existing.protein = (existing.protein||0) + (fav.protein||0);
-    existing.carbs = (existing.carbs||0) + (fav.carbs||0);
-    existing.note = existing.note ? `${existing.note} · ${fav.name}` : fav.name;
-    existing.updatedAt = new Date().toISOString(); // 2026-09-19 추가(머니트레일 벤치마킹): 타임스탬프 우선 병합용
-  } else {
-    state.meals.push({date, calories:fav.calories||0, protein:fav.protein||0, carbs:fav.carbs||0, note:fav.name, specialDayType:null, updatedAt: new Date().toISOString()});
+  mqAddItem_(targetDate || todayISO(), {name:fav.name, kcal:Number(fav.calories)||0, protein:Number(fav.protein)||0, carbs:Number(fav.carbs)||0}, 1);
+}
+// ---- 2026-12-05-e: 기록 빠르게 넣기 B — 식단 '내 음식' 빠른 추가 ----
+// 내 음식 = 즐겨찾기 + 지금까지 식단 구성 항목(items, 시트에서 받은 것 포함)에서 이름별 최근 값. 많이 먹은 순.
+const MQ_SRC_ = '앱 빠른 추가';
+const MQ_PREV_SRC_ = '앱 이전 합계';
+const MQ_MULTS_ = [[0.5,'½'],[1,'1'],[1.5,'1½'],[2,'2'],[3,'3']];
+function mqItemKcal_(it){ const k = it && (it.kcal!=null ? it.kcal : it.calories); return Number(k)||0; }
+function mqR1_(v){ return Math.round((Number(v)||0)*10)/10; }
+function mqFoods_(){
+  const map = new Map();
+  const put = (name, base, when, fav) => {
+    name = String(name||'').trim(); if(!name) return;
+    const cur = map.get(name) || {name, count:0, last:'', fav:false};
+    cur.count++;
+    if(fav) cur.fav = true;
+    if(!cur.base || (when && when >= cur.last)){ cur.base = base; cur.last = when || cur.last; }
+    map.set(name, cur);
+  };
+  (state.meals||[]).forEach(m => {
+    if(!m || !Array.isArray(m.items)) return;
+    m.items.forEach(it => {
+      if(!it || it.src===MQ_PREV_SRC_ || it.mult) return; // 이전 합계 줄·배수로 넣은 줄은 목록에 안 올림(원래 1인분 값이 따로 있음)
+      const kcal = mqItemKcal_(it); if(!(kcal > 0)) return;
+      put(it.name, {kcal, protein:Number(it.protein)||0, carbs:Number(it.carbs)||0, fat:(it.fat!=null&&it.fat!=='')?Number(it.fat):null, errorPct:(it.errorPct!=null&&it.errorPct!=='')?Number(it.errorPct):null}, m.date||'', false);
+    });
+  });
+  (state.favorites||[]).forEach(fv => put(fv.name, {kcal:Number(fv.calories)||0, protein:Number(fv.protein)||0, carbs:Number(fv.carbs)||0, fat:null, errorPct:null}, '9999', true));
+  return [...map.values()].sort((x,y) => (y.fav-x.fav) || (y.count-x.count) || (y.last>x.last?1:y.last<x.last?-1:0));
+}
+// 한 끼 더하기: items에 한 줄 추가 → 하루 합계는 items 합계로 다시 계산.
+// 구성 항목 없이 합계만 있던 날은 그 합계를 '이전 입력 합계' 한 줄로 먼저 남겨 값이 사라지지 않게 하고,
+// 구성 항목 합계와 하루 합계가 원래 달랐던 날(모달로 합계만 고친 날 등)은 그 차이를 지키려고 더하기만 한다.
+function mqAddItem_(date, base, mult){
+  mult = Number(mult)||1;
+  const it = {name: base.name + (mult!==1 ? ` ×${(MQ_MULTS_.find(m=>m[0]===mult)||[0,String(mult)])[1]}` : ''), kcal: Math.round(base.kcal*mult), protein: mqR1_(base.protein*mult), carbs: mqR1_(base.carbs*mult), src: MQ_SRC_, at: new Date().toISOString()};
+  if(base.fat!=null && !isNaN(base.fat)) it.fat = mqR1_(base.fat*mult);
+  if(base.errorPct!=null && !isNaN(base.errorPct)) it.errorPct = base.errorPct;
+  if(mult!==1) it.mult = mult;
+  let rec = state.meals.find(m=>m.date===date);
+  if(!rec){ rec = {date, calories:0, protein:0, carbs:0, note:'', specialDayType:null}; state.meals.push(rec); }
+  const items = Array.isArray(rec.items) ? rec.items.slice() : [];
+  const sumOf = arr => ({kcal: arr.reduce((a,x)=>a+mqItemKcal_(x),0), protein: arr.reduce((a,x)=>a+(Number(x&&x.protein)||0),0), carbs: arr.reduce((a,x)=>a+(Number(x&&x.carbs)||0),0)});
+  const hadTotals = (Number(rec.calories)||0) > 0 || (Number(rec.protein)||0) > 0;
+  let consistent = true;
+  if(!items.length && hadTotals){
+    items.push({name:'이전 입력 합계', kcal:Number(rec.calories)||0, protein:Number(rec.protein)||0, carbs:Number(rec.carbs)||0, src:MQ_PREV_SRC_});
+  } else if(items.length){
+    const s0 = sumOf(items); consistent = Math.abs(s0.kcal - (Number(rec.calories)||0)) < 1;
   }
+  items.push(it);
+  rec.items = items;
+  if(consistent){ const s = sumOf(items); rec.calories = Math.round(s.kcal); rec.protein = mqR1_(s.protein); rec.carbs = mqR1_(s.carbs); }
+  else { rec.calories = Math.round((Number(rec.calories)||0) + it.kcal); rec.protein = mqR1_((Number(rec.protein)||0) + it.protein); rec.carbs = mqR1_((Number(rec.carbs)||0) + it.carbs); }
+  rec.note = rec.note ? `${rec.note} · ${it.name}` : it.name;
+  rec.updatedAt = new Date().toISOString();
+  mqSaved_(date);
+  return rec;
+}
+// 앱에서 더한 한 줄 빼기(채팅에서 들어온 줄도 같은 방식으로 뺄 수 있음). 합계는 그 줄만큼 뺀다.
+function mqRemoveItem_(date, idx){
+  const rec = state.meals.find(m=>m.date===date); if(!rec || !Array.isArray(rec.items) || !rec.items[idx]) return;
+  const it = rec.items[idx];
+  if(!confirm(`"${it.name}"을(를) ${date} 식단에서 뺄까요?`)) return;
+  rec.items = rec.items.filter((_,i)=>i!==idx);
+  rec.calories = Math.max(0, Math.round((Number(rec.calories)||0) - mqItemKcal_(it)));
+  rec.protein = Math.max(0, mqR1_((Number(rec.protein)||0) - (Number(it.protein)||0)));
+  rec.carbs = Math.max(0, mqR1_((Number(rec.carbs)||0) - (Number(it.carbs)||0)));
+  if(it.src===MQ_SRC_ && rec.note){ const parts = rec.note.split(' · '); const k = parts.lastIndexOf(it.name); if(k>=0){ parts.splice(k,1); rec.note = parts.join(' · '); } }
+  rec.updatedAt = new Date().toISOString();
+  mqSaved_(date);
+}
+function mqSaved_(date){
   saveArr(LS_KEYS.meal, state.meals);
-  unmarkDeleted_('meals', date); // 2026-09-19 추가: 삭제 의도 철회로 간주
+  unmarkDeleted_('meals', date); // 삭제 의도 철회로 간주(기존 즐겨찾기와 같음)
   markUpdated();
-  scheduleSaveSync_(); // 2026-10-04-a: 저장 직후 자동 동기화
+  scheduleSaveSync_();
+  // 열린 식단 입력창이 같은 날이면 칸도 새 합계로 — 안 바꾸면 [저장]이 옛 합계로 덮어씀(옛 즐겨찾기의 숨은 문제)
+  if(modalState.open && modalState.kind==='meal' && modalState.form && modalState.form.date===date){
+    const r = state.meals.find(m=>m.date===date) || {};
+    Object.assign(modalState.form, {calories:r.calories, protein:r.protein, carbs:r.carbs, description:r.note});
+  }
+  modalState.mqPick = null;
   render();
+}
+function mqPick_(i){ modalState.mqPick = (modalState.mqPick===i ? null : i); refreshModal(); }
+function mqAdd_(mult){
+  const f = (modalState.mqList||[])[modalState.mqPick]; if(!f) return;
+  mqAddItem_(modalState.form.date || todayISO(), Object.assign({name:f.name}, f.base), mult);
+}
+function mqFilter_(q){
+  q = String(q||'').trim().toLowerCase(); modalState.mqQuery = q;
+  let shown = 0;
+  document.querySelectorAll('#mq-list .fav-chip').forEach(el => { const hit = !q || el.dataset.n.indexOf(q) >= 0; const top = shown < 12; el.style.display = (hit && (q || top)) ? '' : 'none'; if(hit && (q||top)) shown++; });
+  const none = document.getElementById('mq-none'); if(none) none.style.display = (q && !shown) ? '' : 'none';
+}
+async function mqAskClaude_(){
+  const date = modalState.form.date || todayISO();
+  const q = (document.getElementById('mq-q')||{}).value || '';
+  const txt = `${date} 식단에 추가해줘: ${q.trim() || '(음식 이름과 양)'} — 칼로리·단백질·탄수 추정해서 구성 항목으로 넣어 줘(앱에서 더한 '${MQ_SRC_}' 줄은 그대로 두고).`;
+  try{ await navigator.clipboard.writeText(txt); alert('질문 글을 복사했어요. Claude 채팅에 붙여넣어 보내 주세요.\n\n' + txt); }
+  catch(e){ prompt('아래 글을 복사해 Claude 채팅에 붙여넣어 주세요.', txt); }
+}
+function mqHtml_(date){
+  const list = mqFoods_(); modalState.mqList = list;
+  const rec = state.meals.find(m=>m.date===date);
+  const items = rec && Array.isArray(rec.items) ? rec.items : [];
+  const q = modalState.mqQuery || '';
+  let shown = 0;
+  const chips = list.map((fd,i) => { const n = fd.name.toLowerCase(); const vis = q ? n.indexOf(q)>=0 : (shown<12); if(vis) shown++;
+    return `<button type="button" class="fav-chip${modalState.mqPick===i?' active':''}" data-n="${esc(n)}" style="${vis?'':'display:none;'}${modalState.mqPick===i?'border-color:var(--c-accent);':''}" onclick="mqPick_(${i})">${fd.fav?'⭐ ':''}${esc(fd.name)} <span class="fav-macro">${Math.round(fd.base.kcal)}kcal·P${mqR1_(fd.base.protein)}g</span></button>`; }).join('');
+  const pick = list[modalState.mqPick];
+  return `<div class="field"><label>🍽 내 음식에서 더하기 <span class="dim" style="font-weight:400;">(누르면 바로 더해져요)</span></label>
+    ${list.length ? `<input id="mq-q" type="search" placeholder="음식 이름 찾기 (예: 달걀, 쉐이크)" value="${esc(q)}" oninput="mqFilter_(this.value)" style="margin-bottom:8px;">
+    <div id="mq-list" class="fav-chip-row">${chips}</div>
+    <div id="mq-none" class="dim" style="font-size:12px;${q && !shown ? '' : 'display:none;'}">목록에 없어요 — 아래 [Claude에게 묻기]로 추정을 부탁하세요.</div>` : `<div class="dim" style="font-size:12px;">아직 내 음식이 없어요. 채팅으로 식단을 한 번 올리거나 아래에 직접 입력하면 생겨요.</div>`}
+    ${pick ? `<div class="note-box" style="margin-top:8px;"><b>${esc(pick.name)}</b> · 1인분 ${Math.round(pick.base.kcal)}kcal · 단백 ${mqR1_(pick.base.protein)}g · 탄수 ${mqR1_(pick.base.carbs)}g<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">${MQ_MULTS_.map(([m,l])=>`<button type="button" class="btn btn-sm${m===1?' btn-primary':''}" onclick="mqAdd_(${m})">${l}${m===1?'인분 더하기':''}</button>`).join('')}</div></div>` : ''}
+    <div style="margin-top:8px;"><button type="button" class="btn btn-sm" onclick="mqAskClaude_()">💬 Claude에게 묻기 (목록에 없는 음식)</button></div>
+    ${items.length ? `<details style="margin-top:8px;"${items.some(x=>x&&x.src===MQ_SRC_)?' open':''}><summary class="dim" style="font-size:12px; cursor:pointer;">${esc(date)} 구성 ${items.length}개 · 합계 ${Math.round(Number(rec.calories)||0)}kcal · 단백 ${mqR1_(rec.protein)}g</summary>
+      ${items.map((it,i)=>`<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; padding:4px 0; border-top:1px solid var(--border-soft);"><span style="min-width:0;">· ${esc((it&&it.name)||'')} ${Math.round(mqItemKcal_(it))}kcal${it&&it.protein!=null?` · 단백 ${esc(String(it.protein))}g`:''}${it&&it.src===MQ_SRC_?' <span class="dim">(앱)</span>':''}</span><button type="button" class="mini-btn danger" aria-label="빼기" onclick="mqRemoveItem_('${esc(date)}',${i})">✕</button></div>`).join('')}
+    </details>` : ''}
+  </div>`;
 }
 // 2026-09-19 추가(20선 3번): 즐겨찾기는 날짜 없는 짧은 목록이라 goals와 동일하게 Meta에
 // {items, updatedAt} 통째 JSON으로 동기화한다. state.favorites 자체는 기존처럼 단순 배열로
