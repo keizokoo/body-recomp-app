@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-04c'; // [2026-12-04c] 1분 인박스 확인의 실제 실행 시간 기록(앱3종 2차점검 D-2): 하루 합계·평균을 스크립트 속성과 Meta 'inboxRunStat'에 남기고, 하루 45분 넘으면 텔레그램. 주기·점수 변경 없음.
+const CODE_VERSION_ = '2026-12-05a'; // [2026-12-05a] 앱 저장 시각(APP_POST_MS)·하루 백업 날짜를 ?summary=1에 추가(마이라이프 오늘 화면 '세 앱 백업' 줄, 앱3종 2차점검 E-5). 점수·시트 변경 없음.
+// 이전: const CODE_VERSION_ = '2026-12-04c'; // [2026-12-04c] 1분 인박스 확인의 실제 실행 시간 기록(앱3종 2차점검 D-2): 하루 합계·평균을 스크립트 속성과 Meta 'inboxRunStat'에 남기고, 하루 45분 넘으면 텔레그램. 주기·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-04b'; // [2026-12-04b] 하루 1번 시트 전체 백업(앱3종 2차점검 4번 B-3): Drive '바디리컴포지션 서버 백업' 폴더에 날짜별 JSON, 최근 30일(dailyServerBackup_). 기존 시트·점수 변경 없음.
 // [이전] 2026-12-04: [2026-12-04] 고친 값이 되돌아가는 문제(앱3종 2차점검 B-1): Steps 시트에 updatedAt 열 추가, 채팅 업로드(인박스·?push)로 들어온 기록에 수정 시각이 없으면 지금 시각을 채워 저장(stampIncomingUpdatedAt_). 점수 공식·다른 시트 구조 변경 없음.
 // [2026-11-30] 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화(wsHomeWeek_). 이전: WeeklyScore weekEnd 직렬화 버그 수정 + 홈트 근력 판정 새 기준
@@ -3461,6 +3462,11 @@ function handleHubSummary_(ss){
       estimated: meals.some(m => m.estimated === true || m.estimated === 'TRUE' || /추정/.test(String(m.note || '')))},
     scoreToday: sc && sc.score !== null && sc.score !== '' ? Number(sc.score) : null,
   };
+  // [2026-12-05a] 앱3종 2차점검 E-5: 앱이 마지막으로 시트에 저장한 시각 · 서버 하루 백업 날짜(마이라이프 오늘 화면 '세 앱 백업' 줄)
+  try{
+    const pp = PropertiesService.getScriptProperties(), ms = Number(pp.getProperty('APP_POST_MS')) || 0;
+    out.app = {savedAt: ms ? new Date(ms).toISOString() : '', backupDate: pp.getProperty('BODY_BACKUP_DATE') || ''};
+  }catch(apErr){ /* 요약은 그대로 */ }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -3769,6 +3775,7 @@ function doPost(e){
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const data = JSON.parse(e.postData.contents);
   const inInfo_ = applyIncoming_(ss, data, {fromApp: true});
+  try{ PropertiesService.getScriptProperties().setProperty('APP_POST_MS', String(Date.now())); }catch(apErr){ Logger.log('앱 저장 시각 기록 실패(무시): ' + apErr); } // [2026-12-05a] E-5
   // [2026-10-05 추가] 방금 저장으로 다시 계산된 하루 점수를 응답에 실어 앱이 바로 표시하게 함(별도 재조회 불필요).
   // 점수 조회가 실패해도 저장 성공(ok:true)은 그대로 — dailyScores만 빠진다.
   // [2026-11-11b] 이번 저장에서 점수 재계산을 건너뛰었다면(바뀐 기록 없음) 점수가 그대로이므로 점수 시트 2개를 읽지 않고 생략한다(앱은 응답에 점수가 없으면 가지고 있던 값을 유지).
