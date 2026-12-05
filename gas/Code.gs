@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-05b'; // [2026-12-05b] InBody 시트에 인바디 앱 '상세' 화면 항목 8칸 추가(앱 2026-12-05-f 짝). 보내오지 않은 칸은 시트 값 유지(업데이트 안 된 기기가 지우지 않게). 점수 변경 없음.
+const CODE_VERSION_ = '2026-12-05c'; // [2026-12-05c] 인박스 처리 실패 알림 정리(앱 2026-12-05-g 짝): 실패 파일은 파일마다 1번만(이유 포함, 매분 반복 안 함), 10분 넘게 남은 파일 1번 알림, 채팅 업로드 필수 칸(날짜 등) 검사. 점수·시트 구조 변경 없음.
+// 이전: [2026-12-05b] [2026-12-05b] InBody 시트에 인바디 앱 '상세' 화면 항목 8칸 추가(앱 2026-12-05-f 짝). 보내오지 않은 칸은 시트 값 유지(업데이트 안 된 기기가 지우지 않게). 점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-05a'; // [2026-12-05a] 앱 저장 시각(APP_POST_MS)·하루 백업 날짜를 ?summary=1에 추가(마이라이프 오늘 화면 '세 앱 백업' 줄, 앱3종 2차점검 E-5). 점수·시트 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-04c'; // [2026-12-04c] 1분 인박스 확인의 실제 실행 시간 기록(앱3종 2차점검 D-2): 하루 합계·평균을 스크립트 속성과 Meta 'inboxRunStat'에 남기고, 하루 45분 넘으면 텔레그램. 주기·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-04b'; // [2026-12-04b] 하루 1번 시트 전체 백업(앱3종 2차점검 4번 B-3): Drive '바디리컴포지션 서버 백업' 폴더에 날짜별 JSON, 최근 30일(dailyServerBackup_). 기존 시트·점수 변경 없음.
@@ -3209,6 +3210,48 @@ function reportInboxHealth_(ok, errMsg){
  * 중) 조용히 건너뜀 — 최대 1분 후 다음 트리거나 다음 doGet 호출 때 다시 시도되므로 데이터
  * 유실은 없음(Drive 인박스 파일은 처리 전까지 그대로 남아있음).
  */
+/* =========================================================
+   [2026-12-05c] 인박스 처리 실패 알림 정리(정희님 "E·C 진행" 중 C).
+   ① 예전엔 처리에 실패한 파일이 인박스에 남아 1분마다 다시 실패하며 같은 텔레그램이 매분 왔음
+      → 파일마다 처음 실패했을 때 1번만(파일 이름 + 쉬운 이유). 그 파일이 처리되거나 사라지면 기록을 지움.
+   ② 실패는 아니지만 10분 넘게 인박스에 남은 파일(락·시간 예산으로 계속 밀림 등)도 1번 알림.
+   ③ 반영 전에 필수 칸을 확인(날짜 형식, 운동 이름, 부작용 증상, 인바디 체중) — 틀리면 시트에 반쯤 들어가기 전에 멈추고 이유를 알림.
+   상태: 스크립트 속성 INBOX_FILE_ALERTS = {파일ID: {n:이름, f:처음 실패 시각, s:10분 알림 보냄}} (바뀔 때만 씀)
+========================================================= */
+const INBOX_STUCK_MS_ = 10 * 60 * 1000;
+const INBOX_KNOWN_KEYS_ = ['inbody','workouts','meals','steps','waist','sideEffects','aiAnalysis','aiAnalysisDate','comprehensiveReport','comprehensiveReportDate','mounjaroDoses','deletedIds','goals','favorites'];
+/** 채팅 업로드 JSON 필수 칸 확인. 문제가 있으면 쉬운 말 목록, 없으면 []. (앱이 보낸 doPost에는 쓰지 않음) */
+function validateInboxData_(data){
+  const probs = [];
+  if(!data || typeof data !== 'object' || Array.isArray(data)) return ['파일 내용이 { … } 묶음이 아니에요'];
+  if(!INBOX_KNOWN_KEYS_.some(k => data[k] != null && data[k] !== '')) return ['알아볼 수 있는 항목(inbody·meals·workouts·steps 등)이 하나도 없어요'];
+  const isoDay = v => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
+  const need = {inbody:['weight'], workouts:['name'], sideEffects:['symptom']};
+  ['inbody','workouts','meals','steps','waist','sideEffects'].forEach(k => {
+    if(data[k] == null) return;
+    if(!Array.isArray(data[k])){ probs.push(`${k}가 목록([ … ])이 아니에요`); return; }
+    data[k].forEach((r, i) => {
+      const at = `${k} ${i + 1}번째`;
+      if(!r || typeof r !== 'object'){ probs.push(`${at}: 내용이 비었어요`); return; }
+      if(!isoDay(r.date)) probs.push(`${at}: 날짜가 YYYY-MM-DD 형식이 아니에요(${r.date == null ? '없음' : String(r.date).slice(0, 20)})`);
+      (need[k] || []).forEach(c => {
+        if(c === 'weight'){ if(r.weight == null || r.weight === '' || isNaN(Number(r.weight))) probs.push(`${at}: 체중(weight)이 없거나 숫자가 아니에요`); }
+        else if(r[c] == null || String(r[c]).trim() === '') probs.push(`${at}: ${c} 칸이 비었어요`);
+      });
+    });
+  });
+  return probs.slice(0, 8);
+}
+/** 오류를 정희님이 읽을 수 있는 한 줄로. */
+function inboxErrText_(e){
+  const m = String((e && e.message) || e || '');
+  if(/JSON|Unexpected token|Unexpected end/i.test(m)) return '파일 글이 JSON 형식이 아니에요(괄호·따옴표가 빠졌을 수 있어요)';
+  return m.slice(0, 300);
+}
+function inboxAlertsGet_(){ try{ return JSON.parse(PropertiesService.getScriptProperties().getProperty('INBOX_FILE_ALERTS') || '{}') || {}; }catch(e){ return {}; } }
+/** 인박스가 비었을 때: 남은 파일별 알림 기록이 있으면 지움(없으면 쓰지 않음). */
+function inboxAlertsClearIfAny_(){ try{ const sp = PropertiesService.getScriptProperties(), v = sp.getProperty('INBOX_FILE_ALERTS'); if(v && v !== '{}') sp.deleteProperty('INBOX_FILE_ALERTS'); }catch(e){} }
+function inboxAlertsSet_(m){ try{ PropertiesService.getScriptProperties().setProperty('INBOX_FILE_ALERTS', JSON.stringify(m)); }catch(e){ Logger.log('INBOX_FILE_ALERTS 저장 실패: ' + e); } }
 // (POST/웹훅 도구 없이도, Drive 업로드 → 앱이 열릴 때 이 폴더를 스캔하는 방식으로 자동 반영합니다)
 const INBOX_FOLDER_ID = '1Fwoah7SJyO0LWEJ6qw6dIaqsJjchovfU';
 
@@ -3262,7 +3305,7 @@ function processInbox_(ss, opts){
 
     try{
       const files0_ = folder.getFiles(); // [2026-11-11b] 처리할 파일이 없으면 processed 폴더 조회를 생략(대부분의 동기화)
-      if(!files0_.hasNext()){ reportInboxHealth_(true); return; }
+      if(!files0_.hasNext()){ inboxAlertsClearIfAny_(); reportInboxHealth_(true); return; }
       const pfIter = folder.getFoldersByName('processed');
       const processedFolder = pfIter.hasNext() ? pfIter.next() : folder.createFolder('processed');
 
@@ -3277,23 +3320,48 @@ function processInbox_(ss, opts){
       const fileList = [];
       while(files.hasNext()){ fileList.push(files.next()); }
       fileList.sort((a,b) => a.getDateCreated().getTime() - b.getDateCreated().getTime());
+      const alerts_ = inboxAlertsGet_(), alerts0_ = JSON.stringify(alerts_); // [2026-12-05c] 파일별 알림 기록
+      const left_ = {}; // 처리 후에도 인박스에 남은 파일 id
       fileList.forEach(f => {
-        if(fromGet_ && Date.now() - REQ_T0_ > 9000) return; // [2026-11-10] 시간이 오래 걸렸으면 남은 파일은 1분 트리거가 처리(파일은 인박스에 그대로 남음)
+        const id_ = f.getId();
+        if(fromGet_ && Date.now() - REQ_T0_ > 9000){ left_[id_] = f; return; } // [2026-11-10] 시간이 오래 걸렸으면 남은 파일은 1분 트리거가 처리(파일은 인박스에 그대로 남음)
         try{
           const text = f.getBlob().getDataAsString('UTF-8');
           const data = JSON.parse(text);
+          const probs_ = validateInboxData_(data); // [2026-12-05c] 필수 칸 확인 — 틀리면 시트에 반쯤 들어가기 전에 멈춤
+          if(probs_.length) throw new Error('필수 칸 확인 실패 — ' + probs_.join(' / '));
           applyIncoming_(ss, data);
           notifyImmediate_(ss, data);
           try{ recordInboxArrival_(data); }catch(arrErr){ Logger.log('수신 기록 실패(처리는 정상): ' + arrErr); } // 2026-10-13: 분석 누락 경고용
           f.moveTo(processedFolder);
+          if(alerts_[id_]){
+            if(alerts_[id_].f) sendTelegramMessage_(`✅ <b>인박스 파일 처리됨</b>\n파일: ${f.getName()}\n(앞서 실패로 알려 드린 파일이 이번에 정상 반영됐어요)`);
+            delete alerts_[id_];
+          }
         } catch(fileErr){
-          sendTelegramMessage_(
-            `⚠️ <b>데이터 처리 실패</b>\n` +
-            `파일: ${f.getName()}\n` +
-            `오류: ${String(fileErr)}`
-          );
+          left_[id_] = f;
+          const a_ = alerts_[id_] || (alerts_[id_] = {n: f.getName()});
+          if(!a_.f){ // [2026-12-05c] 파일마다 처음 실패 때 1번만(예전엔 1분마다 같은 알림)
+            a_.f = Date.now();
+            sendTelegramMessage_(
+              `⚠️ <b>데이터 처리 실패</b> (이 파일은 1번만 알려요)\n` +
+              `파일: ${f.getName()}\n` +
+              `이유: ${inboxErrText_(fileErr)}\n` +
+              `파일은 인박스에 남아 1분마다 다시 시도해요. Claude 채팅에 이 메시지를 보여 주시면 고친 파일로 다시 올려요.`
+            );
+          }
         }
       });
+      // [2026-12-05c] 10분 넘게 남은 파일(실패 알림을 이미 보낸 파일 제외) 1번 알림 + 인박스에서 사라진 파일 기록 지우기
+      Object.keys(left_).forEach(id_ => {
+        const f = left_[id_], a_ = alerts_[id_] || {n: f.getName()};
+        if(!a_.f && !a_.s && Date.now() - f.getDateCreated().getTime() > INBOX_STUCK_MS_){
+          a_.s = Date.now(); alerts_[id_] = a_;
+          sendTelegramMessage_(`⏳ <b>인박스 파일이 10분 넘게 처리되지 않았어요</b>\n파일: ${f.getName()}\n(실패는 아니고 계속 뒤로 밀리는 중 — 1번만 알려요. 오래 그대로면 Claude 채팅에 알려 주세요)`);
+        }
+      });
+      Object.keys(alerts_).forEach(id_ => { if(!left_[id_]) delete alerts_[id_]; }); // 처리됐거나 인박스에서 지운 파일
+      if(JSON.stringify(alerts_) !== alerts0_) inboxAlertsSet_(alerts_);
       reportInboxHealth_(true); // 폴더 접근+스캔이 정상 완료됨 — 직전까지 장애였다면 정상화 알림
     } catch(e){
       reportInboxHealth_(false, String(e));
