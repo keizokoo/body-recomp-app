@@ -2,6 +2,7 @@
  * 바디리컴포지션 계산 기준값 테스트(N1, 2026-12-03). 공개 저장소라 데이터는 전부 가짜 예시(2027-01 주).
  * 기댓값은 손계산(아래 주석). 점수 공식이 바뀌어 기댓값이 달라지면, 손계산을 다시 한 뒤 이 파일의 기댓값도 같이 고친다.
  * 지키는 것: ① 서버 computeWeeklyScore_ 주간 점수 ② 홈트 운동일·단계(2026-11-30 규칙) 서버·앱 일치
+ *            ④ 인바디 앱 캡처 읽기(숫자·날짜·유형 뽑기와 검산, 2026-12-05-c)
  *            ③ 같은 주에 대해 앱(flexWeekStats_)과 서버의 근력·인정 유산소 횟수 일치(반복되던 "앱·서버 점수 다름" 재발 방지)
  */
 import { loadGas, withApp, same, report } from './golden-lib.mjs';
@@ -99,5 +100,25 @@ add('보내기 f) 최근에 고친 오래된 기록만 포함', [true, false], m
 const stampData = { steps: [{ date: '2027-01-05', steps: 5000 }], meals: [{ date: '2027-01-05', calories: 1700, updatedAt: '2027-01-01T00:00:00.000Z' }] };
 const stamped = gas.stampIncomingUpdatedAt_(stampData, '2027-01-12T00:00:00.000Z');
 add('서버 채팅 업로드 수정 시각 채움(빈 것만)', [1, '2027-01-12T00:00:00.000Z', '2027-01-01T00:00:00.000Z'], [stamped, stampData.steps[0].updatedAt, stampData.meals[0].updatedAt]);
+
+// ④ 인바디 앱 캡처 읽기(2026-12-05-c) — 글자 읽기 결과(가짜 예시, 실제 잡음 모양: 단위 kg가 숫자로 붙음·띄어쓰기 깨짐)에서
+//    숫자·날짜·유형을 바르게 뽑는지, 검산이 오독을 잡는지.
+/* 손계산: 체지방률 20.1÷80.2×100 = 25.06 ≈ 25.1 ✓ / 기초대사량 370+21.6×(80.2−20.1)=1668.2 ≈ 1668 ✓
+   직전(01-08) 80.0·33.9·20.0 → 제지방 비율 33.9/60.0=0.5650, 지금 34.0/60.1=0.5657(차이 0.0007 ≤ 0.008) ✓
+   오독 1: 기초대사 1608 → |1668.2−1608|=60 > 4 ⇒ bmr 경고 / 오독 2: 골격근 37.0 → +3.1kg·비율 0.616 ⇒ muscle 경고 2개 */
+const OCR_TXT = ['< 27.01.09( 토 )07:12 때', '인 바 디 점수 _ 80', '골 격 근 ' + "'" + ' 지 방 분석', '체중', '80.218 - ㅡ =', '+0.2 표 준 이하',
+  '골 격 근 량', '34.018 ㅡ 62', '체 지 방 량', '20.18 222', '표 준 체중 일 반 형 (| 자 )', '체 지 방 률', '25.1% >>==', '기 초 대사량', '16681', '+4'].join('\n');
+const ocr = await withApp('index.html', page => page.evaluate((T) => {
+  const r = ibOcrParse_(T, '2027-01-09');
+  const prev = { date: '2027-01-08', weight: 80.0, muscle: 33.9, fat: 20.0 };
+  const fields = x => ibOcrCheck_(x, prev, false).map(i => i.f);
+  return { r, ok: fields(r), bmrBad: fields(Object.assign({}, r, { bmr: 1608 })), musBad: fields(Object.assign({}, r, { muscle: 37.0 })),
+           noDate: ibOcrParse_(T.replace('27.01.09', '27.19.09'), '2027-01-09').date, future: ibOcrParse_(T, '2027-01-08').date };
+}, OCR_TXT));
+add('캡처 읽기: 날짜·숫자 6칸·유형', { date: '2027-01-09', weight: 80.2, muscle: 34.0, fat: 20.1, fatPct: 25.1, bmr: 1668, bodyType: 'I' }, ocr.r);
+add('캡처 읽기: 검산 모두 맞음(바로 등록)', [], ocr.ok);
+add('캡처 읽기: 기초대사 오독은 막음', ['bmr'], ocr.bmrBad);
+add('캡처 읽기: 골격근 오독은 막음', ['muscle', 'muscle'], ocr.musBad);
+add('캡처 읽기: 날짜 이상·미래면 비움', [null, null], [ocr.noDate, ocr.future]);
 
 report(results);
