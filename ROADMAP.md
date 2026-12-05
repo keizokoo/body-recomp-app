@@ -5,6 +5,9 @@
 > ❌ 제외 항목은 다시 제안하지 않는다.
 
 ## ✅ 완료 (코드 확인됨)
+- 서버 하루 백업(앱3종 2차점검 4번 B-3, 앱 2026-12-04-c / Code.gs 2026-12-04b): `checkInboxTrigger`가 매일 새벽 3시 이후 첫 실행에 `dailyServerBackup_`로 시트 전체(DailyScore·WeeklyScore·ReportHistory 제외)를 Drive '바디리컴포지션 서버 백업' 폴더에 `body-backup-YYYY-MM-DD.json`으로 저장, 30일 보관. `?backups=1`(목록)·`&now=1`(10분에 한 번 지금 백업), 설정 > "서버 하루 백업". 되돌리기는 앱에 없음(Claude가 파일로 복구) — 2026-12-05 정희님 확인 완료
+- 고친 값이 동기화 때 되돌아가는 문제 수정(앱3종 2차점검 B-1·B-2, 앱 2026-12-04-a / Code.gs 2026-12-04): `pickNewerByUpdatedAt_`가 직전 성공 동기화 시작(`brc_lastsyncstart_ok_v1`) 뒤 고친 기록은 이 기기 값을 씀, `editedRecent_`로 최근 14일 안에 고친 오래된 기록도 보냄, 서버 Steps 시트 `updatedAt` 열 + 채팅 업로드 기록 수정 시각 채움(`stampIncomingUpdatedAt_`), 설정 > 문제 해결 "되돌아간 기록 찾기"(`revertFindScan_`·`restoreRevertItem`) — 2026-12-05 정희님 확인 완료
+- 2026-12-03-a 정리 묶음(브랜치 claude/three-app-cross-analysis-kkfbce): 기록 추가 모달의 쓰지 않던 "사진 업로드(자동 인식)" 첫 화면 삭제(`renderModal`·`handleFile` 삭제), 운동 JSON 붙여넣기 칸 접기(`<details>`), 데이터 보존 요청(`navigator.storage.persist`, 설정 > 저장공간에 상태) — 2026-12-05 정희님 확인 완료
 - 세 저장소 공통 파일 자동 대조(앱3종 2차점검 E-1, 2026-12-04): PR 검사가 check.mjs·golden-lib.mjs·pr-check.yml·watch.mjs·sw.js 공통 본문 지문을 `.github/pr-check/shared.json`과 대조, 한 저장소만 고치면 ⚠️(병합은 안 막음)
 - 공개 코드 속 실제 기록 비우기(앱3종 2차점검 3번 (가)안, 앱 2026-12-04-b): 처음 설치용 인바디·운동·식단·걸음수 견본(2026년 6~7월)을 빈 값으로. 시트에 모두 있는 것 확인, 새 기기는 시트에서 받음(가짜 시트로 건수 동일), 쓰던 기기는 변화 없음. git 이력에는 남음
 - 앱 안 브라우저 알림 정리(D5, 2026-12-03, 앱 2026-12-03-b): 설정 "리마인더 알림" 칸·앱을 열 때만 뜨던 브라우저 알림 삭제(같은 내용이 홈 화면 배너로 보임). 배너는 그대로
@@ -22,9 +25,6 @@
 ## 🔄 진행 (병합됨, 확인 대기)
 - 1분 인박스 확인 실행 시간 기록(앱3종 2차점검 D-2, 앱 2026-12-04-e / Code.gs 2026-12-04c): 하루 횟수·평균·합계를 Meta `inboxRunStat`·설정 상태 점검에 표시, 45분 넘으면 텔레그램 — 며칠 쌓인 뒤 주기(1분/5분) 결정
 - 앱 껍데기 정리(앱3종 2차점검 A-2, 앱 2026-12-04-d, sw v16): sw.js를 세 앱 공통 본문으로 — 온라인이면 `no-store`로 항상 최신, 저장은 `?…` 뗀 이름으로만(홈 화면 바로가기 `?go=`로 오프라인에 열면 빈 화면이던 문제 수정)
-- 서버 하루 백업(앱3종 2차점검 4번 B-3, 앱 2026-12-04-c / Code.gs 2026-12-04b): `checkInboxTrigger`가 매일 새벽 3시 이후 첫 실행에 `dailyServerBackup_`로 시트 전체(DailyScore·WeeklyScore·ReportHistory 제외)를 Drive '바디리컴포지션 서버 백업' 폴더에 `body-backup-YYYY-MM-DD.json`으로 저장, 30일 보관. `?backups=1`(목록)·`&now=1`(10분에 한 번 지금 백업), 설정 > "서버 하루 백업". 되돌리기는 앱에 없음(Claude가 파일로 복구)
-- 고친 값이 동기화 때 되돌아가는 문제 수정(앱3종 2차점검 B-1·B-2, 앱 2026-12-04-a / Code.gs 2026-12-04): `pickNewerByUpdatedAt_`가 직전 성공 동기화 시작(`brc_lastsyncstart_ok_v1`) 뒤 고친 기록은 이 기기 값을 씀, `editedRecent_`로 최근 14일 안에 고친 오래된 기록도 보냄, 서버 Steps 시트 `updatedAt` 열 + 채팅 업로드 기록 수정 시각 채움(`stampIncomingUpdatedAt_`), 설정 > 문제 해결 "되돌아간 기록 찾기"(`revertFindScan_`·`restoreRevertItem`)
-- 2026-12-03-a 정리 묶음(브랜치 claude/three-app-cross-analysis-kkfbce): 기록 추가 모달의 쓰지 않던 "사진 업로드(자동 인식)" 첫 화면 삭제(`renderModal`·`handleFile` 삭제), 운동 JSON 붙여넣기 칸 접기(`<details>`), 데이터 보존 요청(`navigator.storage.persist`, 설정 > 저장공간에 상태)
 - 다음 서버 코드 병합 때 "✅ 서버 반영 완료" 텔레그램 확인(❌면 원인 진단)
 
 ## ⏸ 보류 (정희님이 요청할 때만 다룸)
