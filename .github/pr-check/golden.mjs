@@ -3,6 +3,7 @@
  * 기댓값은 손계산(아래 주석). 점수 공식이 바뀌어 기댓값이 달라지면, 손계산을 다시 한 뒤 이 파일의 기댓값도 같이 고친다.
  * 지키는 것: ① 서버 computeWeeklyScore_ 주간 점수 ② 홈트 운동일·단계(2026-11-30 규칙) 서버·앱 일치
  *            ④ 인바디 앱 캡처 읽기(숫자·날짜·유형 뽑기와 검산, 2026-12-05-c)
+ *            ⑤ 식단 '내 음식' 빠른 추가: 구성 항목 더하기·하루 합계 다시 계산·빼기(2026-12-05-e)
  *            ③ 같은 주에 대해 앱(flexWeekStats_)과 서버의 근력·인정 유산소 횟수 일치(반복되던 "앱·서버 점수 다름" 재발 방지)
  */
 import { loadGas, withApp, same, report } from './golden-lib.mjs';
@@ -120,5 +121,33 @@ add('캡처 읽기: 검산 모두 맞음(바로 등록)', [], ocr.ok);
 add('캡처 읽기: 기초대사 오독은 막음', ['bmr'], ocr.bmrBad);
 add('캡처 읽기: 골격근 오독은 막음', ['muscle', 'muscle'], ocr.musBad);
 add('캡처 읽기: 날짜 이상·미래면 비움', [null, null], [ocr.noDate, ocr.future]);
+
+// ⑤ 식단 '내 음식' 빠른 추가(2026-12-05-e) — 가짜 예시. 손계산:
+//  빈 날: 달걀 1(150/12/1) + 쉐이크 ½(350/28/29 → 175/14/14.5) + 즐겨찾기 바나나(100/1/25) = 425kcal·27g·40.5g, 구성 3줄
+//  합계만 있던 날(800/50/90): '이전 입력 합계' 800 + 닭가슴살 ×2(300/26/8) = 1100·76·98, 구성 2줄
+//  합계(999)≠구성(500)인 날: 차이를 지키려고 더하기만 → 999+100 = 1099
+//  빈 날에서 쉐이크 ½ 빼기 → 425−175 = 250kcal·13g, 구성 2줄
+const mq = await withApp('index.html', page => page.evaluate(() => {
+  window.confirm = () => true;
+  state.meals = [
+    { date: '2027-01-01', calories: 500, protein: 40, carbs: 30, items: [{ name: '달걀', kcal: 150, protein: 12, carbs: 1 }, { name: '쉐이크', kcal: 350, protein: 28, carbs: 29 }] },
+    { date: '2027-01-02', calories: 150, protein: 13, carbs: 4, items: [{ name: '닭가슴살', kcal: 150, protein: 13, carbs: 4 }] },
+    { date: '2027-01-03', calories: 800, protein: 50, carbs: 90 },
+    { date: '2027-01-04', calories: 999, protein: 50, carbs: 90, items: [{ name: '라면', kcal: 500, protein: 10, carbs: 80 }] },
+  ];
+  state.favorites = [{ id: 'fav_t', name: '바나나', calories: 100, protein: 1, carbs: 25 }];
+  const F = n => { const f = mqFoods_().find(x => x.name === n); return Object.assign({ name: n }, f.base); };
+  const pick = d => { const m = state.meals.find(x => x.date === d); return [m.calories, m.protein, m.carbs, (m.items || []).length]; };
+  mqAddItem_('2027-01-05', F('달걀'), 1); mqAddItem_('2027-01-05', F('쉐이크'), 0.5); quickAddFavorite('fav_t', '2027-01-05');
+  const a = pick('2027-01-05');
+  mqAddItem_('2027-01-03', F('닭가슴살'), 2); const b = pick('2027-01-03');
+  mqAddItem_('2027-01-04', F('바나나'), 1); const c = pick('2027-01-04');
+  mqRemoveItem_('2027-01-05', 1); const d = pick('2027-01-05');
+  return { a, b, c, d };
+}));
+add('식단 빠른 추가: 빈 날 3번 더하기', [425, 27, 40.5, 3], mq.a);
+add('식단 빠른 추가: 합계만 있던 날 보존', [1100, 76, 98, 2], mq.b);
+add('식단 빠른 추가: 합계≠구성인 날은 더하기만', [1099, 50 + 1, 90 + 25, 2], mq.c);
+add('식단 빠른 추가: 한 줄 빼기', [250, 13, 26, 2], mq.d);
 
 report(results);
