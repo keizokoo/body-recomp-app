@@ -351,8 +351,8 @@ input.inline-edit-input{width:64px; background:var(--panel); border:1.5px solid 
 .kind-tabs button.active{background:var(--eyebrow-bg); border-color:var(--c-gauge-from); color:var(--accent-strong-text);}
 .field{display:flex; flex-direction:column; gap:5px;}
 .field label{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--text-faint);}
-.field input{background:var(--panel-alt); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 12px; color:var(--text); font-size:13.5px; font-family:var(--font-mono);}
-.field input:focus{outline:none; border-color:var(--c-gauge-from);}
+.field input, .field select{background:var(--panel-alt); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 12px; color:var(--text); font-size:13.5px; font-family:var(--font-mono);}
+.field input:focus, .field select:focus{outline:none; border-color:var(--c-gauge-from);}
 .btn-save{background:var(--brand-mark-bg); color:var(--btn-primary-fg); border:none; border-radius:var(--radius-sm); padding:12px; font-weight:700; font-size:14px; box-shadow:var(--shadow-glow);}
 .link-btn{background:none; border:none; color:var(--text-dim); text-decoration:underline; font-size:12.5px; text-underline-offset:3px; font-weight:600;}
 .link-btn:hover{color:var(--accent-strong-text);}
@@ -612,7 +612,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-05-e (식단 입력창 "🍽 내 음식에서 더하기" — 예전에 먹은 음식·즐겨찾기를 골라 양만 정하면 그 날 구성 항목에 더해지고 합계는 구성 항목에서 다시 계산. 즐겨찾기도 구성 항목에 남김. 점수·서버 변경 없음)';
+const APP_BUILD_VERSION = '2026-12-05-f (인바디 입력창에 유형 I·C·D 버튼 + "추가 항목"(인바디 점수·BMI·복부지방률·내장지방·다리근육 레벨·근육량·체형좌표·신체균형), 캡처 읽기가 긴 캡처 끝까지 읽음. 짝: Code.gs 2026-12-05b. 점수 변경 없음)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1929,6 +1929,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-05-f','인바디 입력창 보완 — 유형(I·C·D자) 버튼으로 직접 넣고 고칠 수 있게(예전엔 기존 유형이 새 값을 덮어써 못 바꿨음), "추가 항목 ▾"에 인바디 점수·BMI·복부지방률·내장지방 레벨·다리근육 레벨·근육량·체형좌표·신체균형 3칸. 캡처 읽기가 긴 캡처를 끝까지 나눠 읽고 새 항목도 검산(근육량=제지방−2~5kg, BMI는 직전 측정 키 기준). 빈 칸은 0이 아니라 빈칸으로 저장. 인바디 표 "▸ 상세"에서 새 항목 보기. 서버 Code.gs 2026-12-05b(시트 InBody에 8칸).'],
   ['2026-12-05-e','기록 빠르게 넣기 B — 식단 입력창에 "🍽 내 음식에서 더하기": 즐겨찾기 + 지금까지 식단 구성 항목에서 이름별 최근 값(많이 먹은 순, 검색), 양(½·1·1½·2·3) 고르면 그 날 구성 항목에 한 줄 더하고 하루 합계는 구성 항목 합계로 다시 계산(구성 없이 합계만 있던 날은 "이전 입력 합계" 한 줄로 먼저 보존, 원래 합계가 구성과 달랐던 날은 차이를 지키려고 더하기만). 그 날 구성 목록에서 ✕로 빼기, 목록에 없는 음식은 [Claude에게 묻기] 질문 글 복사. 즐겨찾기 버튼도 구성 항목에 남게 바꿈(합계만 더해 채팅 업로드와 섞이면 사라질 수 있었음), 입력창이 열린 채 더하면 칸도 새 합계로(옛 합계로 덮어쓰던 숨은 문제). 점수·시트·서버 변경 없음.'],
   ['2026-12-05-d','대시보드 맨 위(현재 상태 카드 오른쪽)에 "📷 인바디 캡처 읽기" 버튼 — 기록 추가 창이 운동 탭의 "+ 운동 기록 추가"·홈 화면 아이콘 길게 누르기로만 열려 인바디 입력 칸을 찾기 어려웠음. 누르면 인바디 입력창이 열리며 바로 사진 고르기. 점수·계산·서버 변경 없음'],
   ['2026-12-05-c','인바디 앱 캡처에서 읽기 — 인바디 입력창 📷 버튼으로 인바디 앱 상세 화면 캡처를 고르면 휴대폰 안에서 체중·골격근·체지방·체지방률·기초대사량·유형을 읽고, 체지방률·기초대사량 검산과 직전 측정 비교가 모두 맞으면 바로 등록(화면 아래 되돌리기 20초), 어긋나면 확인할 칸을 보여 줌. 점수·계산·서버 변경 없음'],
@@ -3548,7 +3549,54 @@ function closeModal(){ modalState.open=false; render(); }
    검산: ① 체지방률 ≈ 체지방÷체중 ② 기초대사량 ≈ 370+21.6×(체중−체지방)(인바디 계산식, 지난 기록 전부 ±3 안)
          ③ 골격근÷제지방 비율이 직전 측정과 거의 같음(오독 잡기) ④ 직전 측정과 체중 2kg·골격근 1kg 안 ⑤ 그 날짜 기록 없음
 ========================================================= */
-const IB_OCR_TOL_ = {pct:0.2, bmr:4, ratio:0.008, weight:2, muscle:1};
+const IB_OCR_TOL_ = {pct:0.2, bmr:4, ratio:0.008, weight:2, muscle:1, bmi:0.2};
+/* 2026-12-05-f: 인바디 앱 '상세' 화면의 나머지 항목(정희님 캡처로 확인한 것만 — 체수분·단백질·무기질·부위별은 이 화면에 없음).
+   key = 시트 InBody 열 이름(Code.gs SHEETS.inbody·IB_KEEP_COLS_와 같게). 빈 칸은 null(0으로 저장하지 않음). */
+const IB_EXTRA_NUM_ = [
+  {k:'inbodyScore', label:'인바디 점수', unit:'점', dp:0, min:30, max:100},
+  {k:'bmi', label:'BMI', unit:'kg/m²', dp:1, min:12, max:45},
+  {k:'whr', label:'복부지방률', unit:'', dp:2, min:0.6, max:1.3},
+  {k:'visceral', label:'내장지방 레벨', unit:'Lv', dp:0, min:1, max:20},
+  {k:'legLevel', label:'다리근육 레벨', unit:'Lv', dp:0, min:1, max:20},
+  {k:'muscleMass', label:'근육량', unit:'kg', dp:1, min:20, max:120},
+];
+const IB_SHAPES_ = ['운동선수','과체중','비만','근육형','적정','경도비만','근육형 날씬','날씬','마른 비만','마름','약간 마름'];
+const IB_BAL_ = [{k:'upper', f:'balUpper', label:'상체 좌우'}, {k:'lower', f:'balLower', label:'하체 좌우'}, {k:'upDown', f:'balUpDown', label:'상체·하체'}];
+const IB_BAL_VALS_ = ['균형','약간 불균형','불균형'];
+/** 기록 → 입력창 값(빈 것은 ''). 입력창에 이 키가 있으면 저장 때 이 값을 쓴다(없으면 그 날짜 기존 값 유지). */
+function ibRecToForm_(r){
+  const f = {date:r.date, weight:r.weight ?? '', muscle:r.muscle ?? '', fat:r.fat ?? '', fatPct:r.fatPct ?? '', bmr:r.bmr ?? '', bodyType:bodyTypeOf_(r)};
+  IB_EXTRA_NUM_.forEach(x => { f[x.k] = r[x.k] ?? ''; });
+  f.bodyShape = r.bodyShape || '';
+  const b = (r.balance && typeof r.balance === 'object') ? r.balance : {};
+  IB_BAL_.forEach(x => { f[x.f] = b[x.k] || ''; });
+  return f;
+}
+const ibNum_ = v => (v === '' || v == null) ? null : num(v); // 빈 칸은 null(예전 num('')은 0이 됨)
+/** 입력창 값 → rec에 유형·추가 항목을 넣는다. 입력창에 키가 없으면 prev(그 날짜 기존 기록) 값 유지. */
+function ibFormExtrasToRec_(f, rec, prev){
+  const keep = k => { if(prev && prev[k] !== undefined) rec[k] = prev[k]; };
+  if('bodyType' in f) rec.bodyType = /^[ICD]$/.test(f.bodyType || '') ? f.bodyType : null; else keep('bodyType');
+  IB_EXTRA_NUM_.forEach(x => { if(x.k in f) rec[x.k] = ibNum_(f[x.k]); else keep(x.k); });
+  if('bodyShape' in f) rec.bodyShape = f.bodyShape || null; else keep('bodyShape');
+  if(IB_BAL_.some(x => x.f in f)){
+    const b = {}; IB_BAL_.forEach(x => { if(f[x.f]) b[x.k] = f[x.f]; });
+    rec.balance = Object.keys(b).length ? b : null;
+  } else keep('balance');
+  return rec;
+}
+function ibHasExtra_(r){ return IB_EXTRA_NUM_.some(x => r[x.k] != null && r[x.k] !== '') || !!r.bodyShape || !!(r.balance && typeof r.balance === 'object' && Object.keys(r.balance).length); }
+function ibExtraText_(r){
+  const p = IB_EXTRA_NUM_.filter(x => r[x.k] != null && r[x.k] !== '').map(x => `${x.label} ${fmt(Number(r[x.k]), x.dp)}${x.unit ? ' ' + x.unit : ''}`);
+  if(r.bodyShape) p.push('체형좌표 ' + r.bodyShape);
+  const b = (r.balance && typeof r.balance === 'object') ? r.balance : {};
+  const bs = IB_BAL_.filter(x => b[x.k]).map(x => `${x.label} ${b[x.k]}`);
+  if(bs.length) p.push('신체균형 ' + bs.join(' · '));
+  return p.join(' · ');
+}
+let ibDetailOpen_ = new Set();
+function ibToggleDetail_(date){ ibDetailOpen_.has(date) ? ibDetailOpen_.delete(date) : ibDetailOpen_.add(date); render(); }
+function ibSetType_(t){ modalState.form.bodyType = modalState.form.bodyType === t ? '' : t; refreshModal(); }
 /** OCR 글(줄바꿈 유지)을 받아 {date, weight, muscle, fat, fatPct, bmr, bodyType, found:[...]}. 못 읽은 칸은 null. */
 function ibOcrParse_(text, todayIso){
   const lines = String(text||'').split(/\r?\n/).map(l => l.replace(/\s+/g,'')).filter(Boolean);
@@ -3575,11 +3623,25 @@ function ibOcrParse_(text, todayIso){
   }
   const ty = flat.match(/\(([|lI1!ICDcd])자\)/);
   if(ty){ const c = ty[1].toUpperCase(); out.bodyType = (c === 'C' || c === 'D') ? c : 'I'; }
+  // 2026-12-05-f: 나머지 항목. 글자를 숫자로 고쳐 읽는 추정은 하지 않는다(예: 5Lv가 'Sw'로 읽히면 빈칸 → 확인할 칸).
+  const si = lines.findIndex(l => /^인바디점수/.test(l));
+  if(si >= 0){ const m = (lines[si].replace(/^인바디점수/, '') + (lines[si + 1] || '')).match(/^\D{0,3}?0?(\d{2,3})(?:점|[^\d.]|$)/); if(m) out.inbodyScore = Number(m[1]); }
+  out.bmi = dec(/^BMI/i, '2');
+  { const m = after(/^복부지방률/, /^\D{0,2}?([01])[.,](\d{2})/); out.whr = m ? Number(m[1] + '.' + m[2]) : null; }
+  const lvl = re => { const m = after(re, /^(\d{1,2})(?:[Ll][vVyY]|[wWvV])/); return m ? Number(m[1]) : null; };
+  out.visceral = lvl(/^내장지방레벨/); out.legLevel = lvl(/^다리근육레벨/);
+  out.muscleMass = dec(/^근육량/, '2,3');
+  const word = (re, list) => { const i = lines.findIndex(l => re.test(l)); if(i < 0) return null;
+    for(let k = i; k < Math.min(lines.length, i + 3); k++){ const s = k === i ? lines[k].replace(re, '') : lines[k]; const hit = list.find(w => w.replace(/\s/g,'') === s); if(hit) return hit; }
+    return null; };
+  out.bodyShape = word(/^체형좌표/, IB_SHAPES_);
+  const bal = {}; IB_BAL_.forEach(x => { const v = word(new RegExp('^' + x.label.replace(/[\s·]/g,'')), IB_BAL_VALS_); if(v) bal[x.k] = v; });
+  out.balance = Object.keys(bal).length ? bal : null;
   return out;
 }
 /** 검산. r = ibOcrParse_ 결과, prev = 그 날짜보다 앞선 가장 최근 인바디(없으면 null), exists = 그 날짜 기록이 이미 있는지.
  *  반환 [{f:칸 이름, msg}] — 비어 있으면 바로 등록해도 됨. */
-function ibOcrCheck_(r, prev, exists){
+function ibOcrCheck_(r, prev, exists, prevBmi){
   const iss = [], T = IB_OCR_TOL_;
   const nm = {date:'측정 날짜', weight:'체중', muscle:'골격근량', fat:'체지방량', fatPct:'체지방률', bmr:'기초대사량'};
   Object.keys(nm).forEach(k => { if(r[k] == null) iss.push({f:k, msg:`${nm[k]}을(를) 못 읽었어요`}); });
@@ -3595,6 +3657,19 @@ function ibOcrCheck_(r, prev, exists){
       if(Math.abs(now - was) > T.ratio) iss.push({f:'muscle', msg:'골격근량을 다시 확인해 주세요(제지방 대비 비율이 평소와 달라요)'});
     }
   }
+  // 2026-12-05-f: 나머지 항목 — 못 읽은 칸·범위 밖·계산이 안 맞는 칸은 확인할 칸으로(바로 등록하지 않음)
+  IB_EXTRA_NUM_.forEach(x => {
+    if(r[x.k] == null) iss.push({f:x.k, msg:`${x.label}을(를) 못 읽었어요`});
+    else if(r[x.k] < x.min || r[x.k] > x.max) iss.push({f:x.k, msg:`${x.label} 값이 이상해요`});
+  });
+  if(!r.bodyType) iss.push({f:'bodyType', msg:'인바디 유형(I·C·D자)을 못 읽었어요'});
+  if(!r.bodyShape) iss.push({f:'bodyShape', msg:'체형좌표를 못 읽었어요'});
+  { const b = r.balance || {}; IB_BAL_.forEach(x => { if(!b[x.k]) iss.push({f:x.f, msg:`신체균형 ${x.label}을(를) 못 읽었어요`}); }); }
+  // 근육량 = 제지방 − 뼈 무기질(보통 2~5kg) / BMI ÷ 체중은 키가 같으니 직전 측정과 같아야 함
+  if(ok('muscleMass') && ok('weight') && ok('fat')){ const g = r.weight - r.fat - r.muscleMass; if(g < 2 || g > 5) iss.push({f:'muscleMass', msg:'근육량이 체중·체지방과 안 맞아요'}); }
+  if(ok('muscleMass') && ok('muscle') && r.muscleMass <= r.muscle) iss.push({f:'muscleMass', msg:'근육량이 골격근량보다 작아요'});
+  const pb = (prevBmi && prevBmi.bmi && prevBmi.weight) ? prevBmi : ((prev && prev.bmi && prev.weight) ? prev : null);
+  if(ok('bmi') && ok('weight') && pb){ const h2 = Number(pb.weight) / Number(pb.bmi); if(Math.abs(r.weight / h2 - r.bmi) > T.bmi) iss.push({f:'bmi', msg:'BMI가 체중과 안 맞아요(직전 측정 기준)'}); }
   if(exists) iss.push({f:'date', msg:'그 날짜 인바디 기록이 이미 있어요 — 저장하면 바꿔 써요'});
   return iss;
 }
@@ -3613,16 +3688,20 @@ function ibOcrWorker_(){
   }
   return ibOcrTessP_;
 }
-/** 긴 캡처는 위쪽(체중~기초대사량이 있는 부분)만, 가로 약 1250px로 맞추고 흑백으로(작은 글자 인식률↑) */
+/** 긴 캡처를 가로 약 1250px·흑백으로 맞춘 뒤(작은 글자 인식률↑), 세로로 길이 3.8배씩 겹치게(150px) 잘라 조각 배열로.
+ *  2026-12-05-f: 예전엔 위쪽 한 조각만 읽어 내장지방·체형좌표·신체균형·근육량이 잘렸음 → 끝까지 읽는다. */
 function ibOcrCanvas_(file){
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      const w0 = img.naturalWidth, h0 = Math.min(img.naturalHeight, Math.round(w0 * 3.8));
-      const sc = 1250 / w0, c = document.createElement('canvas');
-      c.width = Math.round(w0 * sc); c.height = Math.round(h0 * sc);
-      const x = c.getContext('2d'); x.filter = 'grayscale(1)'; x.drawImage(img, 0, 0, w0, h0, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); resolve(c);
+      const w0 = img.naturalWidth, h0 = Math.min(img.naturalHeight, Math.round(w0 * 12)); // 아주 긴 캡처는 12배까지만
+      const sc = 1250 / w0, W = Math.round(w0 * sc), H = Math.round(h0 * sc), step = Math.round(W * 3.8), ov = 150, parts = [];
+      for(let y = 0; y < H; y += step - ov){
+        const h = Math.min(step, H - y), c = document.createElement('canvas'); c.width = W; c.height = h;
+        const x = c.getContext('2d'); x.filter = 'grayscale(1)'; x.drawImage(img, 0, y / sc, w0, h / sc, 0, 0, W, h);
+        parts.push(c); if(y + h >= H) break;
+      }
+      URL.revokeObjectURL(url); resolve(parts);
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('사진을 열지 못했어요')); };
     img.src = url;
@@ -3632,9 +3711,13 @@ async function ibOcrFile_(input){
   const file = input && input.files && input.files[0]; if(!file || ibOcrBusy_) return;
   ibOcrBusy_ = true; modalState.error = ''; modalState.ocrMsg = '사진에서 숫자를 읽는 중… (처음 한 번은 읽기 도구를 받느라 10~30초)'; refreshModal();
   try{
-    const [worker, canvas] = await Promise.all([ibOcrWorker_(), ibOcrCanvas_(file)]);
-    const res = await worker.recognize(canvas);
-    ibOcrApply_(ibOcrParse_(res.data.text, todayISO()));
+    const [worker, parts] = await Promise.all([ibOcrWorker_(), ibOcrCanvas_(file)]);
+    const texts = [];
+    for(let i = 0; i < parts.length; i++){
+      if(parts.length > 1){ modalState.ocrMsg = `사진에서 숫자를 읽는 중… (${i + 1}/${parts.length})`; refreshModal(); }
+      texts.push((await worker.recognize(parts[i])).data.text);
+    }
+    ibOcrApply_(ibOcrParse_(texts.join('\n'), todayISO()));
   }catch(e){
     modalState.ocrMsg = ''; modalState.error = '읽지 못했어요: ' + ((e && e.message) || e) + ' — 아래 칸에 직접 넣어 주세요.'; refreshModal();
   }finally{ ibOcrBusy_ = false; }
@@ -3643,10 +3726,11 @@ function ibOcrApply_(r){
   const date = r.date || todayISO();
   const prev = state.inbody.filter(x => x.date < date && x.weight != null).sort((a,b) => a.date < b.date ? 1 : -1)[0] || null;
   const exists = state.inbody.some(x => x.date === date);
-  const iss = ibOcrCheck_(r, prev, exists);
+  const prevBmi = state.inbody.filter(x => x.date < date && x.weight != null && x.bmi != null && x.bmi !== '').sort((a,b) => a.date < b.date ? 1 : -1)[0] || null;
+  const iss = ibOcrCheck_(r, prev, exists, prevBmi);
+  const form_ = ibRecToForm_(Object.assign({}, r, {date}));
   if(!iss.length){
-    const rec = {date, weight:r.weight, muscle:r.muscle, fat:r.fat, fatPct:r.fatPct, bmr:r.bmr, updatedAt:new Date().toISOString()};
-    if(r.bodyType) rec.bodyType = r.bodyType;
+    const rec = ibFormExtrasToRec_(form_, {date, weight:r.weight, muscle:r.muscle, fat:r.fat, fatPct:r.fatPct, bmr:r.bmr, updatedAt:new Date().toISOString()}, null);
     state.inbody = [...state.inbody, rec];
     saveArr(LS_KEYS.inbody, state.inbody);
     unmarkDeleted_('inbody', date);
@@ -3655,7 +3739,7 @@ function ibOcrApply_(r){
     ibOcrUndoBar_(rec);
     return;
   }
-  modalState.form = {date, weight:r.weight ?? '', muscle:r.muscle ?? '', fat:r.fat ?? '', fatPct:r.fatPct ?? '', bmr:r.bmr ?? '', bodyType:r.bodyType || ''};
+  modalState.form = form_;
   modalState.ocrIssues = iss; modalState.ocrMsg = ''; modalState.status = 'review'; refreshModal();
 }
 function ibOcrUndoBar_(rec){
@@ -3705,7 +3789,7 @@ function openEditModal(kind, rec){
     modalState.form = {date:rec.date, calories:rec.calories, protein:rec.protein, carbs:rec.carbs, description:rec.note, specialDayType:rec.specialDayType||'', creatine:rec.creatine, estimated:(rec.estimated===true||rec.estimated==='TRUE'||rec.estimated==='true'), errorPct:rec.errorPct};
   } else {
     modalState.exerciseRows = [];
-    modalState.form = {date:rec.date, weight:rec.weight, muscle:rec.muscle, fat:rec.fat, fatPct:rec.fatPct, bmr:rec.bmr};
+    modalState.form = ibRecToForm_(rec); // 2026-12-05-f: 유형·추가 항목도 미리 채움
   }
   render();
 }
@@ -6155,7 +6239,7 @@ function renderInbodyTable(ma){
           const isWeightOnly = r.muscle==null || r.fat==null;
           const exp_ = exRowParts_(r, candMap_, ctxMap_);
           return `<tr class="${exp_.cls}">
-          <td style="text-align:left;">${r.date}${bodyTypeBadge_(r)}${isAlcoholNextDay_(r.date)?`<span class="badge" title="전날 음주 — 수분·나트륨 영향으로 체중·골격근이 높게 나올 수 있어요" style="margin-left:4px; font-size:12px; background:var(--c-warn); color:#fff;">음주 다음날</span>`:''}${exp_.badges}${exp_.reason}${isWeightOnly?`<span class="badge miss" title="체성분(골격근·체지방) 미측정 — 체중만 기록됨" style="margin-left:4px; font-size:12px;">체중만</span>`:''}</td>
+          <td style="text-align:left;">${r.date}${bodyTypeBadge_(r)}${ibHasExtra_(r) ? `<button type="button" class="mini-btn" style="margin-left:4px;" onclick="ibToggleDetail_('${r.date}')">${ibDetailOpen_.has(r.date)?'▾':'▸'} 상세</button>` : ''}${isAlcoholNextDay_(r.date)?`<span class="badge" title="전날 음주 — 수분·나트륨 영향으로 체중·골격근이 높게 나올 수 있어요" style="margin-left:4px; font-size:12px; background:var(--c-warn); color:#fff;">음주 다음날</span>`:''}${exp_.badges}${exp_.reason}${isWeightOnly?`<span class="badge miss" title="체성분(골격근·체지방) 미측정 — 체중만 기록됨" style="margin-left:4px; font-size:12px;">체중만</span>`:''}</td>
           <td>${editableCell('inbody', r.date, 'weight', r.weight, 1)}</td>
           <td>${editableCell('inbody', r.date, 'muscle', r.muscle, 1)}</td>
           <td>${editableCell('inbody', r.date, 'fat', r.fat, 1)}</td>
@@ -6164,7 +6248,7 @@ function renderInbodyTable(ma){
           <td>${isExcluded_(r) ? '—' : fmt(r.fatPctMA,2)}</td>
           <td style="white-space:nowrap;">${exp_.actions}</td>
           <td><button class="mini-btn danger" onclick="deleteInbodyEntry('${r.date}')">삭제</button></td>
-        </tr>`;}).join('')}
+        </tr>${ibDetailOpen_.has(r.date) && ibHasExtra_(r) ? `<tr class="${exp_.cls}"><td colspan="9" style="text-align:left; white-space:normal; font-size:13px;">${esc(ibExtraText_(r))} <button type="button" class="mini-btn" onclick="editInbodyByDate('${r.date}')">수정</button></td></tr>` : ''}`;}).join('')}
       </tbody>
     </table>
     <div class="note-box" style="margin-top:10px;">${esc(exclusionWindowText_())}<br><b>제외</b>한 날은 회색으로 표시되고 평균·비교·체지방률 판정에서 빠져요(삭제가 아니라 표시라 "되돌리기"로 언제든 풀 수 있어요).<br>셀을 탭하면 바로 수정할 수 있어요. 입력 후 엔터 또는 다른 곳을 누르면 저장돼요. 행을 통째로 잘못 넣었다면 맨 오른쪽 삭제 버튼을 쓰세요(확인창이 뜹니다). <b>체중만</b> 배지가 붙은 날은 골격근·체지방 실측이 없어(여행 중 등) 체성분 추세 계산에서는 자동으로 건너뛰어요.</div>
@@ -7738,7 +7822,7 @@ function pushBackupHistory_(snapshot, label, minGapMs){
 }
 // 2026-12-04-a(앱3종 2차점검 B-1 후속): 예전 병합 규칙 때문에 되돌아간 값을 이 기기 백업 이력에서 찾는다(읽기 전용, 되살리기는 항목별 버튼).
 // 기준: 백업 속 기록에 수정 시각이 있고, 지금 같은 날짜 기록은 시각이 없거나 더 오래됐으며, 값이 다름. 날짜마다 가장 최근에 고친 값 1개만.
-const REVERT_FIELDS_ = {steps:['steps'], meals:['calories','protein','carbs'], inbody:['weight','muscle','fat','fatPct']};
+const REVERT_FIELDS_ = {steps:['steps'], meals:['calories','protein','carbs'], inbody:['weight','muscle','fat','fatPct','bmr','bodyType']}; // 2026-12-05-f: 기초대사량·인바디 유형 추가
 /* 2026-12-04-c 추가(앱3종 2차점검 4번 B-3): 서버 하루 백업 목록 — Code.gs dailyServerBackup_가 매일 새벽 Drive에 남긴 JSON 목록을
    ?backups=1(읽기 전용)로 받아 보여줌. "지금 한 번 백업"은 now=1(서버가 10분에 한 번만 허용). 되돌리기는 앱에서 하지 않음. */
 const SRV_BK_KEEP_ = 30;
@@ -7922,13 +8006,22 @@ function renderModal(){
       ${modalState.status==='review' ? `<div class="msg-good">인식 결과를 확인하고 저장하세요.</div>` : ''}
       ${field('date','날짜 (YYYY-MM-DD)', f.date)}
       ${modalState.kind==='inbody' ? `
-        ${modalState.editId==null ? `<div class="field"><button type="button" class="btn" style="width:100%;" onclick="ibOcrPick_()" ${ibOcrBusy_?'disabled':''}>📷 인바디 앱 캡처에서 읽기</button><input type="file" id="ib-ocr-file" accept="image/*" style="display:none;" onchange="ibOcrFile_(this)"><div class="dim" style="font-size:12px; margin-top:4px;">인바디 앱 ‘상세’ 화면 캡처(체중~기초대사량이 보이게). 검산이 다 맞으면 바로 등록돼요.</div>${modalState.ocrMsg ? `<div class="msg-good" style="margin-top:6px;">${esc(modalState.ocrMsg)}</div>` : ''}</div>` : ''}
-        ${modalState.ocrIssues && modalState.ocrIssues.length ? `<div class="note-box" style="border-color:var(--c-warn); margin-bottom:10px;"><b>⚠️ 확인할 칸</b>${modalState.ocrIssues.map(x => `<div>· ${esc(x.msg)}</div>`).join('')}<div class="dim" style="font-size:12px;">캡처와 비교해 고친 뒤 저장해 주세요.${f.bodyType ? ` 인바디 유형 ${esc(f.bodyType)}자도 함께 저장돼요.` : ''}</div></div>` : ''}
+        ${modalState.editId==null ? `<div class="field"><button type="button" class="btn" style="width:100%;" onclick="ibOcrPick_()" ${ibOcrBusy_?'disabled':''}>📷 인바디 앱 캡처에서 읽기</button><input type="file" id="ib-ocr-file" accept="image/*" style="display:none;" onchange="ibOcrFile_(this)"><div class="dim" style="font-size:12px; margin-top:4px;">인바디 앱 ‘상세’ 화면을 맨 위(인바디 점수)부터 맨 아래(근육량)까지 긴 캡처로. 모든 칸을 읽고 검산이 다 맞으면 바로 등록돼요.</div>${modalState.ocrMsg ? `<div class="msg-good" style="margin-top:6px;">${esc(modalState.ocrMsg)}</div>` : ''}</div>` : ''}
+        ${modalState.ocrIssues && modalState.ocrIssues.length ? `<div class="note-box" style="border-color:var(--c-warn); margin-bottom:10px;"><b>⚠️ 확인할 칸</b>${modalState.ocrIssues.map(x => `<div>· ${esc(x.msg)}</div>`).join('')}<div class="dim" style="font-size:12px;">캡처와 비교해 고친 뒤 저장해 주세요.</div></div>` : ''}
         ${field('weight','체중 (kg)', f.weight)}
         ${field('muscle','골격근량 (kg)', f.muscle)}
         ${field('fat','체지방량 (kg)', f.fat)}
         ${field('fatPct','체지방률 (%)', f.fatPct)}
         ${field('bmr','기초대사량 BMR (kcal, 선택)', f.bmr)}
+        <div class="field"><label>인바디 유형 (CID · 선택, 다시 누르면 지움)</label><div style="display:flex; gap:6px; flex-wrap:wrap;">${['I','C','D'].map(t => `<button type="button" class="special-chip ${f.bodyType===t?'active':''}" onclick="ibSetType_('${t}')">${t}자형</button>`).join('')}</div></div>
+        ${(() => { const iss_ = new Set((modalState.ocrIssues||[]).map(x => x.f)); const keys_ = [...IB_EXTRA_NUM_.map(x=>x.k), 'bodyShape', ...IB_BAL_.map(x=>x.f)];
+          const open_ = modalState.ibMoreOpen || keys_.some(k => (f[k] != null && f[k] !== '') || iss_.has(k));
+          const sel_ = (key, label, opts) => `<div class="field"><label>${label}</label><select data-field="${key}" onchange="modalState.form['${key}']=this.value"><option value="">—</option>${opts.map(o => `<option ${o===f[key]?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+          return `<details class="field" ${open_?'open':''} ontoggle="modalState.ibMoreOpen=this.open"><summary style="cursor:pointer; font-weight:700;">추가 항목 ▾ <span class="dim" style="font-weight:400; font-size:12px;">점수·BMI·복부지방률·내장지방·다리근육·근육량·체형좌표·신체균형</span></summary><div style="margin-top:8px;">
+            ${IB_EXTRA_NUM_.map(x => field(x.k, `${x.label}${x.unit ? ' (' + x.unit + ')' : ''}`, f[x.k])).join('')}
+            ${sel_('bodyShape', '체형좌표', IB_SHAPES_)}
+            ${IB_BAL_.map(x => sel_(x.f, '신체균형 · ' + x.label, IB_BAL_VALS_)).join('')}
+          </div></details>`; })()}
       ` : ''}
       ${modalState.kind==='meal' ? `
         ${mqHtml_(f.date||todayISO())}
@@ -8042,9 +8135,12 @@ function saveRecord(){
   const f = modalState.form;
   if(!f.date){ alert('날짜를 입력해주세요.'); return; }
   if(modalState.kind==='inbody'){
-    const rec = {date:f.date, weight:num(f.weight), muscle:num(f.muscle), fat:num(f.fat), fatPct:num(f.fatPct), bmr:f.bmr?num(f.bmr):null, updatedAt: new Date().toISOString()};
-    if(f.bodyType && /^[ICD]$/.test(f.bodyType)) rec.bodyType = f.bodyType; // 2026-12-05-c: 캡처에서 읽은 인바디 유형(미리보기 저장 때)
-    { const prevRec_ = state.inbody.find(r=>r.date===rec.date); if(prevRec_){ ['exclude','excludeReason','excludeAt','bodyType'].forEach(k=>{ if(prevRec_[k]!==undefined) rec[k]=prevRec_[k]; }); } } // 2026-10-13: 수치를 고쳐도 제외 표시는 유지 / 2026-10-31-a: 인바디 유형도 유지
+    // 2026-12-05-f: 빈 칸은 null(예전엔 0으로 저장됐음), 체중은 꼭 필요
+    const rec = {date:f.date, weight:ibNum_(f.weight), muscle:ibNum_(f.muscle), fat:ibNum_(f.fat), fatPct:ibNum_(f.fatPct), bmr:ibNum_(f.bmr), updatedAt: new Date().toISOString()};
+    if(rec.weight == null){ alert('체중을 입력해주세요.'); return; }
+    const prevRec_ = state.inbody.find(r=>r.date===rec.date);
+    if(prevRec_){ ['exclude','excludeReason','excludeAt'].forEach(k=>{ if(prevRec_[k]!==undefined) rec[k]=prevRec_[k]; }); } // 2026-10-13: 수치를 고쳐도 제외 표시는 유지
+    ibFormExtrasToRec_(f, rec, prevRec_); // 2026-12-05-f: 유형·추가 항목은 입력창 값(입력창에 없던 키는 기존 값 유지) — 예전엔 기존 유형이 새 값을 덮어써 바꿀 수 없었음
     state.inbody = [...state.inbody.filter(r=>r.date!==rec.date), rec];
     saveArr(LS_KEYS.inbody, state.inbody);
     unmarkDeleted_('inbody', rec.date); // 2026-09-19 추가: 삭제했던 날짜를 다시 저장하면 삭제 의도 철회로 간주

@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-05a'; // [2026-12-05a] 앱 저장 시각(APP_POST_MS)·하루 백업 날짜를 ?summary=1에 추가(마이라이프 오늘 화면 '세 앱 백업' 줄, 앱3종 2차점검 E-5). 점수·시트 변경 없음.
+const CODE_VERSION_ = '2026-12-05b'; // [2026-12-05b] InBody 시트에 인바디 앱 '상세' 화면 항목 8칸 추가(앱 2026-12-05-f 짝). 보내오지 않은 칸은 시트 값 유지(업데이트 안 된 기기가 지우지 않게). 점수 변경 없음.
+// 이전: const CODE_VERSION_ = '2026-12-05a'; // [2026-12-05a] 앱 저장 시각(APP_POST_MS)·하루 백업 날짜를 ?summary=1에 추가(마이라이프 오늘 화면 '세 앱 백업' 줄, 앱3종 2차점검 E-5). 점수·시트 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-04c'; // [2026-12-04c] 1분 인박스 확인의 실제 실행 시간 기록(앱3종 2차점검 D-2): 하루 합계·평균을 스크립트 속성과 Meta 'inboxRunStat'에 남기고, 하루 45분 넘으면 텔레그램. 주기·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-04b'; // [2026-12-04b] 하루 1번 시트 전체 백업(앱3종 2차점검 4번 B-3): Drive '바디리컴포지션 서버 백업' 폴더에 날짜별 JSON, 최근 30일(dailyServerBackup_). 기존 시트·점수 변경 없음.
 // [이전] 2026-12-04: [2026-12-04] 고친 값이 되돌아가는 문제(앱3종 2차점검 B-1): Steps 시트에 updatedAt 열 추가, 채팅 업로드(인박스·?push)로 들어온 기록에 수정 시각이 없으면 지금 시각을 채워 저장(stampIncomingUpdatedAt_). 점수 공식·다른 시트 구조 변경 없음.
@@ -159,7 +160,7 @@ const CODE_VERSION_ = '2026-12-05a'; // [2026-12-05a] 앱 저장 시각(APP_POST
 const STAGE_DETAIL_ = true;          // [2026-11-11] true면 전체 조회 stageMs에 시트별 누적 소요시간을 추가(측정 후 false로 바꿔도 됨)
 const SHEETS = {
   // [2026-10-13] exclude/excludeReason/excludeAt: 인바디 "제외 확정" — 위 헤더 설명 참고. 기존 시트는 getOrCreateSheet_가 헤더 끝에 자동 보강.
-  inbody: {name:'InBody', cols:['date','weight','muscle','fat','fatPct','bmr','updatedAt','exclude','excludeReason','excludeAt','bodyType']}, // 2026-10-31: bodyType(인바디 유형 I/C) 추가
+  inbody: {name:'InBody', cols:['date','weight','muscle','fat','fatPct','bmr','updatedAt','exclude','excludeReason','excludeAt','bodyType','inbodyScore','bmi','whr','visceral','legLevel','muscleMass','bodyShape','balance']}, // 2026-12-05b: 인바디 앱 '상세' 화면 나머지 항목(점수·BMI·복부지방률·내장지방·다리근육 레벨·근육량·체형좌표·신체균형{upper,lower,upDown} JSON 1칸). 기존 행은 빈칸 // 2026-10-31: bodyType(인바디 유형 I/C) 추가
   // [2026-09-19 수정, 20선 16번] ptSession(PT 세션 여부, boolean) 컬럼 추가 — getOrCreateSheet_가
   // 헤더 끝에 자동 보강하므로 기존 데이터에는 영향 없음.
   // [2026-11-22 추가] place(선택값: home/gym/pt) — 홈트(맨몸·밴드·턱걸이 등)와 헬스장·PT를 구분하는 필드.
@@ -897,6 +898,8 @@ function toIsoStr_(v){
  * ② 시트에 같은 날짜의 결정(excludeAt)이 이미 있으면, 들어온 결정 시각이 더 늦을 때만 덮어쓰고 아니면 시트 값을 유지
  *    (exclude 키가 아예 없는 업로드·결정 시각이 옛날인 앱 push가 제외 표시를 지우지 못하게 함 — 크레아틴 유지 처리와 같은 이유)
  */
+// 2026-12-05b: 앱·채팅 업로드가 이 키를 아예 안 보내면(undefined) 시트 값을 그대로 둔다. null을 보내면 지움.
+const IB_KEEP_COLS_ = ['bodyType','inbodyScore','bmi','whr','visceral','legLevel','muscleMass','bodyShape','balance'];
 function normalizeIncomingInbody_(ss, rows){
   if(!rows || !rows.length) return rows;
   let existing = null;
@@ -3029,7 +3032,7 @@ function applyIncoming_(ss, data, opts){
   if(!wSame_ && data.workouts && data.workouts.length){
     checkAndNotifyExercisePRs_(ss, data.workouts);
   }
-  const chInbody_ = run_('inbody', data.inbody, () => upsertSheet_(ss, SHEETS.inbody, normalizeIncomingInbody_(ss, data.inbody), null, ['bodyType'])); // 2026-10-13: 제외 표시 보존·결정 시각 비교 / 2026-10-31: 인바디 유형 키가 없으면 시트 값 유지
+  const chInbody_ = run_('inbody', data.inbody, () => upsertSheet_(ss, SHEETS.inbody, normalizeIncomingInbody_(ss, data.inbody), null, IB_KEEP_COLS_)); // 2026-10-13: 제외 표시 보존·결정 시각 비교 / 2026-10-31: 인바디 유형 키가 없으면 시트 값 유지
   if(!wSame_) applyWorkoutRenames_(ss, data.workouts); // 2026-10-18: renameFrom이 있는 운동은 같은 날짜의 이전 이름 행을 새 이름으로 먼저 바꿔 중복 행 방지
   const chWorkouts_ = run_('workouts', data.workouts, () => upsertSheet_(ss, SHEETS.workouts, data.workouts, 'name'));
   const chMeals_ = run_('meals', data.meals, () => upsertSheet_(ss, SHEETS.meals, normalizeIncomingMeals_(ss, data.meals), null, ['items'])); // 2026-10-05-b: 메모의 크레아틴 인식 + 빠진 칸 유지 / 2026-10-18: items 키가 없으면 기존 items 유지
