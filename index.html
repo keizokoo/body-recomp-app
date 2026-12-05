@@ -612,7 +612,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-05-c (인바디 앱 캡처에서 읽기: 인바디 입력창 📷 버튼 → 휴대폰 안에서 숫자 읽기 → 검산이 다 맞으면 바로 등록 + 되돌리기, 어긋나면 그 칸만 확인. 점수·계산·서버 변경 없음)';
+const APP_BUILD_VERSION = '2026-12-05-d (대시보드 맨 위 "📷 인바디 캡처 읽기" 버튼 — 인바디 입력창이 운동 탭 안에만 있어 찾기 어려웠음. 누르면 바로 캡처 고르기. 점수·계산·서버 변경 없음)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1929,6 +1929,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-05-d','대시보드 맨 위(현재 상태 카드 오른쪽)에 "📷 인바디 캡처 읽기" 버튼 — 기록 추가 창이 운동 탭의 "+ 운동 기록 추가"·홈 화면 아이콘 길게 누르기로만 열려 인바디 입력 칸을 찾기 어려웠음. 누르면 인바디 입력창이 열리며 바로 사진 고르기. 점수·계산·서버 변경 없음'],
   ['2026-12-05-c','인바디 앱 캡처에서 읽기 — 인바디 입력창 📷 버튼으로 인바디 앱 상세 화면 캡처를 고르면 휴대폰 안에서 체중·골격근·체지방·체지방률·기초대사량·유형을 읽고, 체지방률·기초대사량 검산과 직전 측정 비교가 모두 맞으면 바로 등록(화면 아래 되돌리기 20초), 어긋나면 확인할 칸을 보여 줌. 점수·계산·서버 변경 없음'],
   ['2026-12-05-b','줄바꿈 정리(사용 편의 1차 후속, 정희님 캡처) — 추천 가이드 글이 한 글자씩 세로로 내려가던 것, 운동 요약 왼쪽 이름이 두 줄로 쪼개지던 것, 투여 후 경과일 표 첫 칸이 5줄이던 것(날짜는 아래 한 줄로), "표시 중 · 끄기" 같은 버튼 글자, 표 안 날짜·짧은 이름, 오늘 칼로리·단백질 이름, 정체 점검 이름이 두 줄로 쪼개지던 것 정리. 제목 옆 회색 설명은 길면 다음 줄로. 점수·계산·데이터 변경 없음.'],
   ['2026-12-05-a','사용 편의 1차(11/17 만든 것을 지금 화면에 다시 맞춤) — 12px보다 작던 글자를 12px로(그래프 눈금 글자는 그대로), 폰에서 탭·작은 버튼 최소 40px·수정/삭제 버튼 간격 넓힘, "Work Out"→"운동"·"Live Tracking"→"현재 상태"·"MA7"→"7일 평균"·"BMR"→"기초대사량"·"Apps Script 웹앱 URL"→"시트 연결 주소". 점수·계산·데이터 변경 없음.'],
@@ -5536,7 +5537,7 @@ function renderDashboard(){
   const {insights, last, ma, goalStatus} = computeInsights();
   // 2026-08-04: 동기화 표시가 대시보드 전용 배너 → 모든 탭 공통 상단바 배지로 바뀌면서
   // 여기서 배너를 그릴 필요가 없어짐(HEADER_TEMPLATE의 top-sync-badge가 그 역할을 대신함).
-  if(!last) return `<div class="empty-state">아직 인바디 기록이 없습니다.</div>`;
+  if(!last) return `<div class="empty-state">아직 인바디 기록이 없습니다.<br><button type="button" style="margin-top:10px;" class="btn btn-primary btn-sm" onclick="openModal('inbody'); ibOcrPick_();">📷 인바디 캡처 읽기</button></div>`;
   const ib = sortedInbody();
   const ibAll_ = sortedInbodyAll().map(r=>({...r, _ex:isExcluded_(r), _alc:isAlcoholNextDay_(r.date)})); // 2026-10-13: 그래프는 제외점도 회색으로 보여주기 위해 원본 전체 사용
   const recentMA = ma.slice(-7);
@@ -5552,6 +5553,7 @@ function renderDashboard(){
     <section class="hero card sl-hero">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
         <div class="hero-eyebrow"><span class="dot"></span>현재 상태</div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openModal('inbody'); ibOcrPick_();">📷 인바디 캡처 읽기</button> <!-- 2026-12-05-d: 인바디 입력창이 운동 탭 안에만 있어 찾기 어려웠음 → 대시보드 맨 위에서 바로 캡처 고르기 -->
       </div>
       <div class="sl-head">
         <div>
