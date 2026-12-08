@@ -169,6 +169,9 @@ add('워치: 48시간 창 앞 잘린 첫날 건너뜀·번호 0은 근력', [[['
   [hcCut.steps.map(r => [r.date, r.steps]), hcCut.skippedSteps, hcCut.workouts[0].name, hcCut.workouts[0].kind]);
 add('워치: 다시 계산 때 남길 걸음 줄(받은 시각 없는 줄은 남김)', ['2027-01-04', '2027-01-06'], gas.hcStepsKeep_([{ date: '2027-01-04', receivedAt: '2027-01-06T08:00:00+09:00' },
   { date: '2027-01-05', receivedAt: '2027-01-07T21:55:03+09:00' }, { date: '2027-01-06', receivedAt: '' }], Date.parse('2027-01-07T21:55:02+09:00')).map(r => r.date));
+// 2026-12-08c: 운동 기록에 심박이 없으면 1분 심박으로 — 위 걷기 08:00~08:10의 분 평균 100…160 합 1231 → 평균 123, 분 최고(평균+2) 최대 162, 10분
+add('워치: 운동 평균·최고 심박(1분 심박으로)', [123, 162, 10], (h => [h.avg, h.max, h.minutes])(gas.hcHrStats_(hp.hr, Date.parse(hw.start), Date.parse(hw.end))));
+add('워치: 심박 없는 시간은 null', null, gas.hcHrStats_(hp.hr, Date.parse('2027-01-05T12:00:00+09:00'), Date.parse('2027-01-05T12:10:00+09:00')));
 
 // ⑤ 식단 '내 음식' 빠른 추가(2026-12-05-e) — 가짜 예시. 손계산:
 //  빈 날: 달걀 1(150/12/1) + 쉐이크 ½(350/28/29 → 175/14/14.5) + 즐겨찾기 바나나(100/1/25) = 425kcal·27g·40.5g, 구성 3줄
