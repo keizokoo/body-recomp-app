@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-09a'; // [2026-12-09a] 하루 걸음 = 삼성 헬스 '하루 기록'(화면 숫자와 같음): 해상도 '전체'의 원시 기록 중 자정 시작 하루 기록만 쓰고 1분 기록(폰 자체 걸음과 겹침)은 건너뜀, 같은 날은 삼성 헬스 우선. Steps 자동 기록은 계속 멈춤(HC_WRITE_STEPS_=false). 앱 변경 없음(앱 2026-12-08-d와 짝).
+const CODE_VERSION_ = '2026-12-09b'; // [2026-12-09b] 걸음 자동 기록 다시 켬(HC_WRITE_STEPS_=true): Steps 시트에 삼성 헬스 하루 기록(화면 숫자)만 씀, 겹친 '일일' 합계는 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
+// 이전: const CODE_VERSION_ = '2026-12-09a'; // [2026-12-09a] 하루 걸음 = 삼성 헬스 '하루 기록'(화면 숫자와 같음): 해상도 '전체'의 원시 기록 중 자정 시작 하루 기록만 쓰고 1분 기록(폰 자체 걸음과 겹침)은 건너뜀, 같은 날은 삼성 헬스 우선. Steps 자동 기록은 계속 멈춤(HC_WRITE_STEPS_=false). 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08h'; // [2026-12-08h] 걸음 자동 기록 멈춤(HC_WRITE_STEPS_=false): 헬스 커넥트 하루 걸음이 삼성 헬스 화면보다 훨씬 커서 원인 확인 전까지 Steps에 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08g'; // [2026-12-08g] 걸음 자동 기록에서 km 빼기: 헬스 커넥트 거리는 운동 기록 거리만이라 하루 거리가 아님 — 08f가 적은 km(12/7)은 다음 전송 때 지움. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08f'; // [2026-12-08f] 걸음 먼저 전환(정희님 "가"): 워치 하루 걸음·거리(km)를 기존 Steps 시트에 updatedAt과 함께 자동 기록(kcal·floors 유지, 잘린 날 제외). 운동·수면·점수는 4주 비교 그대로. 앱 변경 없음(앱 2026-12-08-d와 짝).
@@ -4371,11 +4372,12 @@ function hcApply_(ss, d, receivedIso){
  *  km·kcal·floors는 손대지 않음(keepCols). 2026-12-08g: 헬스 커넥트 '거리'는 삼성 헬스가 운동 기록에만 적어 하루 전체 거리가 아님(12/7: 걷기 두 번 합만) →
  *  km에 쓰지 않고, 08f가 이미 적은 km(= 그날 HC 거리와 같은 값)만 지움. 잘린 날은 HC_Steps에 없으므로 쓰지 않음. */
 // 2026-12-08h: 멈춤 — 헬스 커넥트 하루 걸음 합계가 삼성 헬스 화면보다 훨씬 큼(정희님 캡처 12/7·12/8 — 화면이 HC의 6할 정도) → 원인 확인 전까지 Steps 시트에 쓰지 않음(HC_Steps 비교만). 다시 켜려면 true.
-const HC_WRITE_STEPS_ = false;
+// 2026-12-09b: 다시 켬(정희님 확인 — 12/7·12/8 삼성 헬스 하루 기록이 화면 최종값과 같음). 겹친 '일일' 합계(source healthconnect)는 Steps에 쓰지 않고 앱 하루 기록만.
+const HC_WRITE_STEPS_ = true;
 function hcWriteSteps_(ss, dates){
   if(!HC_WRITE_STEPS_) return;
   const want = {}; dates.forEach(d => { want[d] = 1; });
-  const steps = hcRead_(ss, HC_SHEETS_.steps).rows.filter(r => want[r.date]);
+  const steps = hcRead_(ss, HC_SHEETS_.steps).rows.filter(r => want[r.date] && hcStepsRank_(String(r.source || '')) > 0);
   const dist = hcRead_(ss, HC_SHEETS_.other).rows.filter(r => r.type === 'distance' && want[r.date]);
   let cur = []; try{ cur = readSheet_(ss, SHEETS.steps).filter(r => want[String(r.date).slice(0, 10)]); }catch(e){}
   const recs = hcStepsRecords_(steps, dist, cur, hcKstIso_(Date.now()));
