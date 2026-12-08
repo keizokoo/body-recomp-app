@@ -610,7 +610,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-08-c (워치 첫 수신 검토 반영: 카드에 마지막 전송의 데이터 종류·심박 누락 안내. 짝: Code.gs 2026-12-08b)';
+const APP_BUILD_VERSION = '2026-12-08-d (워치: 다시 계산 뒤 상태 새로 받기, 받은 종류 모두 저장 안내. 짝: Code.gs 2026-12-08d)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1927,6 +1927,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-08-d','워치 수신 보완(정희님 "주는 데이터 저장 같이 해") — 서버(Code.gs 2026-12-08d)가 총 칼로리·체중·체지방·기초대사·산소 포화도·거리 등 그 밖의 종류도 새 탭 HC_Other에 모두 저장(저장만, 비교·점수엔 안 씀), 카드의 "꺼 주세요" 안내 삭제. [원본으로 다시 계산]을 누른 뒤 상태도 새로 받아, 처음 [상태 보기] 때의 "아직 없음"이 그대로 남던 것 수정. sw v28.'],
   ['2026-12-08-c','워치 첫 수신 검토 반영 — 설정 탭 워치 카드에 "마지막 전송에 온 것"(걸음·운동·수면 등)을 보여 주고, 심박이 안 오거나 안 받기로 한 종류(총 칼로리·체중·체지방·기초대사)가 오면 HC Webhook에서 켜고 끌 곳을 안내. 서버(Code.gs 2026-12-08b): 운동 번호 0을 삼성 \'기구 운동\'(근력)으로 정리(11/22·11/29·12/5 PT 시각과 일치), 하루 걸음은 HC Webhook 48시간 읽기 창 앞에서 잘린 첫날(첫 전송의 12/6 등)을 건너뜀, "원본으로 다시 계산" 때 남아 있는 원본이 만든 걸음 줄을 먼저 지우고 다시 쌓음. 기존 Steps·Workouts·점수 변경 없음. sw v27.'],
   ['2026-12-08-b','워치 수신 카드 보완 — 요청서를 합친 직후(서버 반영 전) [상태 보기]를 누르면 옛 서버가 받는 주소용 비밀키를 몰라 주소 칸이 아무 말 없이 비어 보이던 것을, "서버 반영 대기(5분쯤) — 텔레그램 ✅ 뒤 다시" 안내로 바꿈. 서버 변경 없음.'],
   ['2026-12-08-a','워치 자동 수신 — 4주 비교 기록(정희님 2026-12-08 결정). 헬스 커넥트 → HC Webhook이 15분마다 보내는 걸음·운동·수면·최대 산소 소비량·심박을 서버가 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR)에만 저장하고, 하루 1번 HC_Compare에 채팅 기록과 비교표(걸음 차이%·운동 짝)를 만듦. 받은 원본은 Drive에 14일 보관(규칙이 틀리면 "원본으로 다시 계산"). 설정 탭에 "⌚ 워치 자동 수신(비교 중)" 카드(마지막 수신·오늘 걸음·운동 건수·받는 주소 복사·N/4주). 기존 Steps·Workouts·점수·운동 목록은 그대로. Code.gs 2026-12-08a와 짝.'],
@@ -6962,18 +6963,15 @@ function hcReceiveUrl_(){
   const d = hcUi.data; if(!url || !d || !d.key) return '';
   return url + (url.includes('?')?'&':'?') + 'hc=1&k=' + d.key;
 }
-// 2026-12-08-c: 마지막 전송에 실제로 온 데이터 종류 — 심박이 빠졌거나 안 받기로 한 종류가 오면 HC Webhook 설정을 고치라고 알림(서버 Code.gs 2026-12-08b가 last.types를 줌)
-const HC_TYPE_NAMES_ = {steps:'걸음', exercise:'운동', sleep:'수면', heart_rate:'심박', vo2_max:'최대 산소', distance:'거리', total_calories:'총 칼로리', weight:'체중', body_fat:'체지방', basal_metabolic_rate:'기초대사', oxygen_saturation:'산소 포화도', active_calories:'활동 칼로리', lean_body_mass:'제지방', height:'키'};
-const HC_TYPES_OFF_ = ['total_calories','weight','body_fat','basal_metabolic_rate','oxygen_saturation','active_calories','lean_body_mass','height'];
+// 2026-12-08-c/d: 마지막 전송에 실제로 온 데이터 종류 — 심박이 빠지면 HC Webhook 설정 안내. 그 밖의 종류(총 칼로리·체중 등)는 정희님 결정(2026-12-08)으로 HC_Other 탭에 모두 저장(서버 Code.gs 2026-12-08d)
+const HC_TYPE_NAMES_ = {steps:'걸음', exercise:'운동', sleep:'수면', heart_rate:'심박', vo2_max:'최대 산소', distance:'거리', total_calories:'총 칼로리', weight:'체중', body_fat:'체지방', basal_metabolic_rate:'기초대사', oxygen_saturation:'산소 포화도', active_calories:'활동 칼로리', lean_body_mass:'제지방', height:'키', resting_heart_rate:'안정 심박', respiratory_rate:'호흡수'};
 function hcTypesLine_(types){
   if(!types) return '';
   const list = String(types).split(',').filter(Boolean);
   const nm = k => HC_TYPE_NAMES_[k] || k;
-  const off = list.filter(k => HC_TYPES_OFF_.includes(k));
   const noHr = !list.includes('heart_rate');
-  return `<br>마지막 전송에 온 것: ${esc(list.map(nm).join(' · '))}`
-    + (noHr ? `<br><span class="warn-text">⚠️ 심박이 안 와요 — HC Webhook의 데이터 유형에서 "심박수"를 켜 주세요(헬스 커넥트 권한도)</span>` : '')
-    + (off.length ? `<br><span class="warn-text">⚠️ 안 받기로 한 종류가 와요(${esc(off.map(nm).join(' · '))}) — HC Webhook 데이터 유형에서 꺼 주세요(서버는 쓰지 않음)</span>` : '');
+  return `<br>마지막 전송에 온 것: ${esc(list.map(nm).join(' · '))} (모두 저장 — 걸음·운동·수면·심박·최대 산소 밖의 종류는 HC_Other 탭)`
+    + (noHr ? `<br><span class="warn-text">⚠️ 심박이 안 와요 — HC Webhook의 데이터 유형에서 "심박수"를 켜 주세요(헬스 커넥트 권한도)</span>` : '');
 }
 function hcStatusHtml_(){
   if(hcUi.error) return `<div class="msg-error" style="margin-bottom:8px;">불러오기 실패: ${esc(hcUi.error)}</div>`;
@@ -7038,6 +7036,7 @@ async function runHcReplay(){
       if(!r.more) break;
     }
     hcUi = Object.assign({}, hcUi, {replay:{running:false, msg:`완료: 원본 ${done}개 다시 반영${fail ? ' · 읽지 못한 원본 ' + fail + '개' : ''}`}});
+    loadHcStatus(); // 2026-12-08-d: 다시 계산 뒤 상태도 새로 받기(전엔 처음 [상태 보기] 때 값이 그대로 남아 '아직 없음'처럼 보였음)
   }catch(e){
     hcUi = Object.assign({}, hcUi, {replay:{running:false, msg:'실패: ' + (e && e.message ? e.message : String(e))}});
   }
