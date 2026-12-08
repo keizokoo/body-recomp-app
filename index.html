@@ -496,6 +496,7 @@ textarea.ai-textarea:focus{outline:none; border-color:var(--c-gauge-from);}
 .rm-fill.over{background:var(--c-warn);}
 .rm-status{font-size:12px; line-height:1.45;}
 .tg-head{display:flex; justify-content:space-between; align-items:baseline; font-size:12px;}
+.sh-chip{display:inline-block; margin-right:6px; padding:1px 8px; border-radius:10px; background:var(--eyebrow-bg); color:var(--accent-strong-text); font-weight:700; white-space:nowrap;}
 .tg-big{font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px;}
 .tg-eq{font-size:12px; color:var(--text-dim); margin:2px 0 8px;}
 .tg-eq b{color:var(--text);}
@@ -610,7 +611,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-08-d (워치: 다시 계산 뒤 상태 새로 받기, 받은 종류 모두 저장 안내. 짝: Code.gs 2026-12-08d)';
+const APP_BUILD_VERSION = '2026-12-09-a (워치 데이터 활용 3종: 월 점검 칸 실제 소비 칼로리·효과 분석, 이번 주 목표 머리 "오늘 근력 추천", 설정 "월 점검 숫자 지금 계산". 짝: Code.gs 2026-12-09c)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1500,7 +1501,7 @@ const SEED_FAVORITES = [
 // 않기 때문. 이미 적용된 과거 마이그레이션을 지금 되돌릴 이유는 없어 그대로 두지만, **앞으로
 // 스키마를 또 바꿀 일이 생기면 키 이름을 바꾸는 이 방식 대신 아래 DATA_PATCHES(선언형 마이그레이션
 // 시스템, 기존 데이터를 그대로 보정하고 적용 여부를 로그로 확인 가능)를 우선 사용할 것.**
-const LS_KEYS = {inbody:'brc_inbody_v5', workout:'brc_workout_v6', meal:'brc_meal_v4', steps:'brc_steps_v2', waist:'brc_waist_v1', ainote:'brc_ainote_v3', reportnote:'brc_reportnote_v1', cloudurl:'brc_cloudurl_v3', lastupdate:'brc_lastupdate_v3', lastautosync:'brc_lastautosync_v1', mounjaroDoses:'brc_mounjaro_v1', sideEffects:'brc_sideeffects_v1', favorites:'brc_favorites_v1', theme:'brc_theme_v1', notif:'brc_notif_v1', goals:'brc_goals_v1', reportHistory:'brc_reporthistory_v1', deletedIds:'brc_deletedids_v1', backupHistory:'brc_backuphistory_v1', pushSizeMeta:'brc_pushsizemeta_v2', favoritesUpdatedAt:'brc_favorites_updatedat_v1', lastPushHash:'brc_lastpushhash_v1', dailyScores:'brc_dailyscores_v1', weeklyScores:'brc_weeklyscores_v1'}; // 2026-10-02-b: pushSizeMeta v2(운동 키 형식 변경 — v1 서명은 형식이 달라 비교 불가라 버림), lastPushHash 신규
+const LS_KEYS = {inbody:'brc_inbody_v5', workout:'brc_workout_v6', meal:'brc_meal_v4', steps:'brc_steps_v2', waist:'brc_waist_v1', ainote:'brc_ainote_v3', reportnote:'brc_reportnote_v1', cloudurl:'brc_cloudurl_v3', lastupdate:'brc_lastupdate_v3', lastautosync:'brc_lastautosync_v1', mounjaroDoses:'brc_mounjaro_v1', sideEffects:'brc_sideeffects_v1', favorites:'brc_favorites_v1', theme:'brc_theme_v1', notif:'brc_notif_v1', goals:'brc_goals_v1', reportHistory:'brc_reporthistory_v1', deletedIds:'brc_deletedids_v1', backupHistory:'brc_backuphistory_v1', pushSizeMeta:'brc_pushsizemeta_v2', favoritesUpdatedAt:'brc_favorites_updatedat_v1', lastPushHash:'brc_lastpushhash_v1', dailyScores:'brc_dailyscores_v1', weeklyScores:'brc_weeklyscores_v1', insights:'brc_insights_v1'}; // 2026-10-02-b: pushSizeMeta v2(운동 키 형식 변경 — v1 서명은 형식이 달라 비교 불가라 버림), lastPushHash 신규
 /* ============================================================
    선언형 데이터 패치 시스템 (v1) — 2026-09-19 추가(머니트레일 벤치마킹)
    ============================================================
@@ -1835,6 +1836,8 @@ let state = {
   dailyScores: loadArr(LS_KEYS.dailyScores, []),
   // 2026-11-07 추가: 주간 점수(100점, 월~일). Code.gs가 WeeklyScore 시트에 저장한 값을 pull/POST 응답으로만 받아 표시한다.
   weeklyScores: loadArr(LS_KEYS.weeklyScores, []),
+  // 2026-12-09-a: 월 점검 숫자(실제 소비 칼로리·효과 분석)·밤별 수면 요약 — 서버 Meta 값을 받아 표시만(계산·보내기 없음)
+  insights: loadArr(LS_KEYS.insights, null),
   // 2026-09-19 추가(머니트레일 벤치마킹): 삭제 동기화(tombstone) — 카테고리별 {키: 삭제시각(ISO)}.
   // markDeleted_/unmarkDeleted_/applyTombstones_ 참고.
   deletedIds: loadArr(LS_KEYS.deletedIds, {inbody:{}, workouts:{}, meals:{}, steps:{}, waist:{}, sideEffects:{}}),
@@ -1927,6 +1930,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-09-a','워치 데이터 활용 3종(정희님 요청서, 답 "1가 2가 3그대로") — ① 월 점검 칸에 "실제 소비 칼로리" 한 줄(최근 28일 식단 평균과 몸 변화로 거꾸로 계산, 범위로 표시, 지금 목표와 차이만 보여 주고 목표는 안 바꿈, 식단 20일·인바디 12회 미만이면 다음 달) ② 그 아래 접힌 "나에게 효과 있었던 것"(수면·수면 중 최저 심박·술자리·근력·유산소·단백질·섭취, 걸음은 2027-01-05부터 — 8주 전엔 쌓는 중) ③ 이번 주 목표 카드 머리에 조건이 다 맞는 날만 "💪 오늘 근력 추천"(밤 14개 쌓이기 전엔 안 보임) ④ 설정 탭 "월 점검 숫자 지금 계산" 버튼. 계산은 서버(Code.gs 2026-12-09c)가 Meta에 적고 앱·월 점검이 같은 값을 읽음. 점수·기존 기록·알림 변경 없음'],
   ['2026-12-08-d','워치 수신 보완(정희님 "주는 데이터 저장 같이 해") — 서버(Code.gs 2026-12-08d)가 총 칼로리·체중·체지방·기초대사·산소 포화도·거리 등 그 밖의 종류도 새 탭 HC_Other에 모두 저장(저장만, 비교·점수엔 안 씀), 카드의 "꺼 주세요" 안내 삭제. [원본으로 다시 계산]을 누른 뒤 상태도 새로 받아, 처음 [상태 보기] 때의 "아직 없음"이 그대로 남던 것 수정. sw v28.'],
   ['2026-12-08-c','워치 첫 수신 검토 반영 — 설정 탭 워치 카드에 "마지막 전송에 온 것"(걸음·운동·수면 등)을 보여 주고, 심박이 안 오거나 안 받기로 한 종류(총 칼로리·체중·체지방·기초대사)가 오면 HC Webhook에서 켜고 끌 곳을 안내. 서버(Code.gs 2026-12-08b): 운동 번호 0을 삼성 \'기구 운동\'(근력)으로 정리(11/22·11/29·12/5 PT 시각과 일치), 하루 걸음은 HC Webhook 48시간 읽기 창 앞에서 잘린 첫날(첫 전송의 12/6 등)을 건너뜀, "원본으로 다시 계산" 때 남아 있는 원본이 만든 걸음 줄을 먼저 지우고 다시 쌓음. 기존 Steps·Workouts·점수 변경 없음. sw v27.'],
   ['2026-12-08-b','워치 수신 카드 보완 — 요청서를 합친 직후(서버 반영 전) [상태 보기]를 누르면 옛 서버가 받는 주소용 비밀키를 몰라 주소 칸이 아무 말 없이 비어 보이던 것을, "서버 반영 대기(5분쯤) — 텔레그램 ✅ 뒤 다시" 안내로 바꿈. 서버 변경 없음.'],
@@ -3341,6 +3345,66 @@ function goalStallHtml_(){
   html += `<div class="hg-detail">원인을 하나로 단정하지 않아요. 식단 기록 오차(±25%)·워치 오차·인바디 수분 노이즈가 있어 월 점검 때 함께 판단해요.</div>`;
   return html;
 }
+/* [2026-12-09-a] 워치 데이터 활용 3종(짝: Code.gs 2026-12-09c) — 계산은 모두 서버(Meta monthlyEnergy·whatWorked·sleepNights),
+   앱은 동기화로 받은 값(state.insights)을 월 점검 칸 한 줄·접힌 목록, 그리고 '이번 주 목표' 머리의 작은 표시로만 보여 준다.
+   경고·신호등·알림 없음. 목표 칼로리는 자동으로 바꾸지 않는다. */
+function insFmtK_(n){ return Math.round(Number(n)||0).toLocaleString(); }
+function goalEnergyHtml_(){
+  try{
+    const ins = state.insights || {};
+    const en = ins.monthlyEnergy, ww = ins.whatWorked;
+    const md = s => String(s||'').slice(5).replace('-','/');
+    let a;
+    if(!en) a = `<div class="hg-detail">아직 계산 전이에요. 매월 20일에 자동으로 계산해요(설정 → 월 점검 숫자 [지금 계산]).</div>`;
+    else if(!en.ok) a = `<div class="hg-detail">데이터 부족, 다음 달 계산 <span class="dim">(${esc(en.reason||'')} · ${esc(md(en.from))}~${esc(md(en.to))})</span></div>`;
+    else {
+      const sg = en.diff >= 0 ? '+' : '−';
+      a = `<div style="font-size:13px; margin-top:4px;">약 <b>${insFmtK_(en.tdee)}kcal</b> <span class="dim">(${insFmtK_(en.lo)}~${insFmtK_(en.hi)})</span> · 지금 목표 ${insFmtK_(en.target)}보다 <b>${sg}${insFmtK_(Math.abs(en.diff))}</b></div>
+      <div class="hg-detail">${esc(md(en.from))}~${esc(md(en.to))} 식단 ${en.mealDays}일 평균 ${insFmtK_(en.intake)}kcal − 몸에 쌓인 양 하루 ${en.storePerDay>=0?'+':'−'}${insFmtK_(Math.abs(en.storePerDay))}kcal(체지방 ${en.dFat>=0?'+':''}${en.dFat}kg·제지방 ${en.dLean>=0?'+':''}${en.dLean}kg, 7번 평균 처음↔끝). 범위는 인바디 흔들림 때문이에요. 목표는 자동으로 바꾸지 않아요.${en.steps ? ` 같은 기간 하루 평균 걸음 ${insFmtK_(en.steps.avg)}보(${en.steps.days}일).` : ''}${en.prev && en.prev.tdee ? ` 지난 계산(${esc(md(en.prev.asof))}) 약 ${insFmtK_(en.prev.tdee)}kcal.` : ''}</div>`;
+    }
+    let c = '';
+    if(ww){
+      const items = Array.isArray(ww.items) ? ww.items : [];
+      const head = (ww.weeks||0) < (ww.minWeeks||8) ? `데이터 쌓는 중(${ww.weeks||0}/${ww.minWeeks||8}주)` : `${ww.weeks}주 · ${esc(md(ww.asof))} 계산`;
+      c = `<details class="sl-more" style="margin-top:6px;"><summary><span>나에게 효과 있었던 것</span><span class="hg-status">${head}</span></summary>
+        ${items.map(it => `<div style="padding:6px 0; border-top:1px solid var(--border-soft); font-size:12px;"><b>${esc(it.label)}</b> · ${esc(it.text||'')}${it.status==='ok' && it.good ? `<div class="dim">좋은 주 ${it.good.n}주 평균 ${esc(String(it.good.value))}${esc(it.unit)} vs 나머지 ${it.rest.n}주 ${esc(String(it.rest.value))}${esc(it.unit)} → 다음 주 골격근 ${it.good.dSmm>=0?'+':''}${it.good.dSmm} vs ${it.rest.dSmm>=0?'+':''}${it.rest.dSmm}kg, 체지방률 ${it.good.dPct>=0?'+':''}${it.good.dPct} vs ${it.rest.dPct>=0?'+':''}${it.rest.dPct}%p${it.early ? ' · '+esc(it.early) : ''}</div>` : ''}</div>`).join('')}
+        <div class="hg-detail">이번 주 행동과 다음 주 인바디 평균 변화를 나란히 놓은 경향이에요. 원인이라고 단정하지 않아요.</div></details>`;
+    }
+    return `<div style="margin-top:12px; padding-top:8px; border-top:1px dashed var(--border); font-size:12px; font-weight:700;">🔥 실제 소비 칼로리 <span class="dim" style="font-weight:500;">· 최근 28일 식단과 몸 변화로 거꾸로 계산(참고용)</span></div>${a}${c}`;
+  }catch(e){ return ''; }
+}
+/** 근력하기 좋은 날(순수 함수). nights = [[깬 날짜, 잔 시간(분), 수면 중 최저 심박], ...](서버 Meta sleepNights).
+ *  기준 = 오늘 전 28일의 중앙값(잠·최저 심박 둘 다 있는 밤 14개 이상일 때만). 조건 넷이 모두 맞으면 show. */
+function strengthHint_(nights, today, strengthDates, weekStrength){
+  const ms = d => new Date(d+'T12:00:00').getTime();
+  const ok = (nights||[]).filter(n => Array.isArray(n) && Number(n[1]) > 0 && Number(n[2]) > 0);
+  const base = ok.filter(n => n[0] < today && (ms(today) - ms(n[0])) <= 28*86400000);
+  if(base.length < 14) return {show:false, why:'collecting', n:base.length};
+  const med = a => { const s = a.slice().sort((x,y)=>x-y), k = s.length>>1; return s.length%2 ? s[k] : (s[k-1]+s[k])/2; };
+  const mMin = med(base.map(n => Number(n[1]))), mHr = med(base.map(n => Number(n[2])));
+  const last = ok.find(n => n[0] === today);
+  const r = {show:false, n:base.length, baseMin:mMin, baseHr:mHr, last:last||null};
+  if(!last){ r.why = 'noNight'; return r; }
+  const y = new Date(ms(today) - 86400000), yd = y.getFullYear()+'-'+String(y.getMonth()+1).padStart(2,'0')+'-'+String(y.getDate()).padStart(2,'0');
+  const conds = {sleep: Number(last[1]) >= mMin*0.9, hr: Number(last[2]) <= mHr + 3, rest: !(strengthDates||[]).some(d => d === today || d === yd), week: (Number(weekStrength)||0) < 2};
+  r.conds = conds; r.show = conds.sleep && conds.hr && conds.rest && conds.week;
+  return r;
+}
+function strengthHintChip_(todayD, days){
+  try{
+    const sn = state.insights && state.insights.sleepNights;
+    if(!sn || !Array.isArray(sn.nights)) return '';
+    const ws = state.workouts || [];
+    const y = new Date(todayD+'T12:00:00'); y.setDate(y.getDate()-1);
+    const sd = [todayD, toLocalISO(y)].filter(d => { const a = classifyDayType(ws, d); return a && (a.type==='근력' || a.type==='둘다'); });
+    const srv = Array.isArray(state.weeklyScores) ? state.weeklyScores.find(r => r && String(r.date).slice(0,10)===days[0]) : null;
+    let wk = srv && srv.strengthDays!=='' && srv.strengthDays!=null ? Number(srv.strengthDays) : null;
+    if(wk === null){ try{ wk = flexWeekStats_(ws, days).strength; }catch(e){ wk = 0; } }
+    const h = strengthHint_(sn.nights, todayD, sd, wk);
+    if(!h.show) return '';
+    return `<div style="margin:4px 0 2px;"><span class="sh-chip" title="어젯밤 잠 ${Math.round(h.last[1]/6)/10}시간·최저 심박 ${h.last[2]} (최근 기준 ${Math.round(h.baseMin/6)/10}시간·${h.baseHr})">💪 오늘 근력 추천</span> <span class="dim" style="font-size:11.5px;">잠 충분 · 이틀 쉼</span></div>`;
+  }catch(e){ return ''; }
+}
 function goalForecastHtml_(){
   try{
     const today = todayISO();
@@ -3428,7 +3492,7 @@ function goalTrackerHtml_(compact){
     <details class="sl-more">
       <summary><span>월 점검 · 계획선 대비</span><span class="hg-status">${nc ? '다음 '+nc.date.slice(5).replace('-','/')+' (D-'+nc.days+')' : '점검 일정 종료'}</span></summary>
       <div class="dim" style="font-size:12px; margin:6px 0 2px;">최근 7번 평균(${m.from.slice(5)}~${m.to.slice(5)})</div>
-      ${rowsHtml_}${goalForecastHtml_()}
+      ${rowsHtml_}${goalForecastHtml_()}${goalEnergyHtml_()}
       <div class="hg-detail">월 단위로 오르는지만 봅니다. 하루 변동은 수분 영향이라 판정하지 않아요. 체중 69~70kg을 유지하면 골격근이 오르면서 체지방률이 자연히 내려오고, 체지방은 약 <b>${fmt(fatToLose,1)}kg</b> 더 줄이면 17%예요. ${showSig ? '점검 기간이라 신호등을 함께 보여드려요.' : '신호등은 점검일(매월 20일~22일)에만 표시돼요.'}</div>
     </details>
   </div>`;
@@ -3462,7 +3526,7 @@ function goalTrackerHtml_(compact){
       </div>
       <div class="hg-detail">${showSig ? '점검 기간이라 신호등을 함께 보여드려요. 활동 지표(근력·유산소·단백질 등)는 채팅의 "월 점검해줘" 레포트에서 봅니다.' : '신호등은 점검일(매월 20일~22일)에만 표시돼요. 평소엔 숫자와 다음 점검일만 보여드립니다.'} 월 점검 때는 칼로리 목표·운동 가산 계수 0.6·단백질·유산소·점수 기준 전체도 데이터로 다시 확인해 보완해요.</div>
     </div>
-    <div class="hero-goal-item">${goalForecastHtml_()}</div>
+    <div class="hero-goal-item">${goalForecastHtml_()}${goalEnergyHtml_()}</div>
   </div>`;
 }
 function renderGoalTrackerCard_(){
@@ -5747,7 +5811,7 @@ function renderTodayRemainingCard_(){
     return `<div class="tg-row"><span class="tg-label">${label}</span><div class="rm-bar"><div class="rm-fill" style="width:${pct}%;"></div></div><span class="tg-n">${eaten} · ${n}</span></div>`;
   };
   return `<section class="card">
-    <div class="tg-head"><span class="dim">${secNum('00f')}이번 주 목표 · ${esc(days[0].slice(5).replace('-','/'))}~${esc(days[6].slice(5).replace('-','/'))}</span><span class="dim">칼로리는 주 평균</span></div>
+    <div class="tg-head"><span class="dim">${secNum('00f')}이번 주 목표 · ${esc(days[0].slice(5).replace('-','/'))}~${esc(days[6].slice(5).replace('-','/'))}</span><span class="dim">칼로리는 주 평균</span></div>${strengthHintChip_(todayD, days)}
     <div class="tg-big">${kt.mid.toLocaleString()} kcal<span class="dim" style="font-size:13px; font-weight:500;"> 주 평균 (${kt.low.toLocaleString()}~${kt.high.toLocaleString()})</span></div>
     <div class="dim" style="font-size:12px;">기본 ${KCAL_TARGET_MID.toLocaleString()} + 운동 가산 <b>+${kt.add}</b>/일 (이번 주 운동 ${kt.eat.toLocaleString()}kcal · 2,300 초과분의 60%)</div>
     <div class="tg-eq">지난 ${doneDays.length}일 평균 ${doneAvg!==null ? '<b>'+doneAvg.toLocaleString()+'</b>kcal' : '–'}${perLeft===null ? '' : (perLeft >= kt.low ? ` · 오늘 포함 남은 ${leftDays}일 하루 평균 <b>${perLeft.toLocaleString()}</b>kcal이면 주 평균 ${kt.mid.toLocaleString()}` : ` · 이번 주 평균 목표는 이미 넘어섰어요 — 남은 ${leftDays}일은 ${kt.low.toLocaleString()}kcal 아래로 줄이지 말고 다음 주에 다시 맞춰요`)}</div>
@@ -6476,6 +6540,12 @@ function renderSettings(){
         ${hcStatusHtml_()}
       </div>
       <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-soft);">
+        <div style="font-size:13.5px; font-weight:600; color:var(--text); margin-bottom:4px;">🔥 월 점검 숫자(실제 소비 칼로리·효과 분석)</div>
+        <p class="p-dim">매월 20일 10시 뒤에 서버가 자동으로 계산해요. 지금 숫자를 보고 싶을 때만 누르세요(목표·점수는 바뀌지 않아요). 결과는 대시보드 "월 점검" 칸에 나와요.</p>
+        <div class="btn-row" style="margin:8px 0;"><button class="btn btn-sm" onclick="runMonthlyCalc()" ${monthlyCalcUi.running?'disabled':''}>${monthlyCalcUi.running?'계산 중...':'지금 계산'}</button></div>
+        ${monthlyCalcUi.msg ? `<div class="p-dim" style="font-size:12px;">${esc(monthlyCalcUi.msg)}</div>` : ''}
+      </div>
+      <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-soft);">
         <div style="font-size:13.5px; font-weight:600; color:var(--text); margin-bottom:4px;">🔄 하루 점수 다시 계산</div>
         <p class="p-dim">점수 기준을 바꿨거나 크레아틴이 메모에만 적혀 있을 때 한 번 눌러주세요. 식단 메모의 "크레아틴"을 칸에 채우고, 10/3부터 오늘까지 점수를 새 기준으로 다시 계산해요. 여러 번 눌러도 안전해요.</p>
         <div class="btn-row" style="margin:8px 0;">
@@ -6951,6 +7021,26 @@ let syncTimerHandle = null;
 let triggerStatusUi = {checking:false, triggers:null, error:null};
 // 2026-10-05-d: 설정탭 "점수 다시 계산" 버튼 상태
 let scoreRecalcUi = {running:false, msg:null, error:null};
+// [2026-12-09-a] 월 점검 숫자 지금 계산(서버 ?monthlyCalc=1 → Meta 저장 후 동기화로 다시 받음)
+let monthlyCalcUi = {running:false, msg:''};
+async function runMonthlyCalc(){
+  const url = (localStorage.getItem(LS_KEYS.cloudurl)||'').trim();
+  if(!url){ alert('먼저 설정 탭에서 시트 연결 주소를 저장해주세요.'); return; }
+  monthlyCalcUi = {running:true, msg:'계산 중...'}; render();
+  try{
+    const res = await fetchWithTimeout(url + (url.includes('?')?'&':'?') + 'monthlyCalc=1&ts=' + Date.now(), {}, 60000);
+    const data = await res.json();
+    if(!data.ok) throw new Error(data.error || '알 수 없는 오류');
+    const en = data.energy || {};
+    state.insights = Object.assign({}, state.insights || {}, {monthlyEnergy: en});
+    saveArr(LS_KEYS.insights, state.insights);
+    monthlyCalcUi = {running:false, msg: (en.ok ? `실제 소비 칼로리 약 ${Math.round(en.tdee).toLocaleString()}kcal(${Math.round(en.lo).toLocaleString()}~${Math.round(en.hi).toLocaleString()})` : `데이터 부족, 다음 달 계산(${en.reason||''})`) + ` · 효과 분석 ${data.whatWorked ? data.whatWorked.weeks : 0}주 — 전체는 다음 동기화 때 대시보드에 반영돼요.`};
+    try{ if(typeof cloudSync === 'function') cloudSync(true, {light:true}); }catch(e){}
+  }catch(e){
+    monthlyCalcUi = {running:false, msg:'계산 실패: ' + (e && e.message ? e.message : String(e))};
+  }
+  render();
+}
 // [2026-12-08-a] 워치 자동 수신(4주 비교) 설정 카드 — 서버 ?hcStatus=1(읽기 전용, 비밀키가 없으면 서버가 만듦). 점수·기록 화면에는 아무것도 더하지 않는다.
 let hcUi = {loading:false, data:null, error:null, replay:null};
 function hcAgo_(iso){
@@ -7410,6 +7500,10 @@ async function cloudSync(silent, opts){
       if(Array.isArray(data.weeklyScores)){
         state.weeklyScores = data.weeklyScores;
         saveArr(LS_KEYS.weeklyScores, state.weeklyScores);
+      }
+      if(data.insights && typeof data.insights === 'object'){ // 2026-12-09-a(짝 Code.gs 2026-12-09c)
+        state.insights = data.insights;
+        saveArr(LS_KEYS.insights, state.insights);
       }
       // 2026-09-19 추가(20선 1번): 설정탭 목표값(goals)도 aiNote와 동일한 "타임스탬프 비교 후
       // 더 최신 쪽 채택" 방식으로 pull. goals는 통째로 교체되는 단일 객체라(개별 필드 병합 아님)

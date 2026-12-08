@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-09b'; // [2026-12-09b] 걸음 자동 기록 다시 켬(HC_WRITE_STEPS_=true): Steps 시트에 삼성 헬스 하루 기록(화면 숫자)만 씀, 겹친 '일일' 합계는 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
+const CODE_VERSION_ = '2026-12-09c'; // [2026-12-09c] 워치 데이터 활용 3종(앱 2026-12-09-a와 짝): Meta monthlyEnergy(실제 소비 칼로리, 28일·9,400/1,800·범위 ±2배 흔들림)·whatWorked(좋은 주 절반 vs 나머지, 8주부터)·sleepNights(겹친 수면 조각 합친 밤별 요약) — 매월 20일 10시 이후 자동, ?monthlyCalc=1 지금 계산, doGet insights로 앱에 전달. 점수·기존 탭 변경 없음
+// 이전: const CODE_VERSION_ = '2026-12-09b'; // [2026-12-09b] 걸음 자동 기록 다시 켬(HC_WRITE_STEPS_=true): Steps 시트에 삼성 헬스 하루 기록(화면 숫자)만 씀, 겹친 '일일' 합계는 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-09a'; // [2026-12-09a] 하루 걸음 = 삼성 헬스 '하루 기록'(화면 숫자와 같음): 해상도 '전체'의 원시 기록 중 자정 시작 하루 기록만 쓰고 1분 기록(폰 자체 걸음과 겹침)은 건너뜀, 같은 날은 삼성 헬스 우선. Steps 자동 기록은 계속 멈춤(HC_WRITE_STEPS_=false). 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08h'; // [2026-12-08h] 걸음 자동 기록 멈춤(HC_WRITE_STEPS_=false): 헬스 커넥트 하루 걸음이 삼성 헬스 화면보다 훨씬 커서 원인 확인 전까지 Steps에 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08g'; // [2026-12-08g] 걸음 자동 기록에서 km 빼기: 헬스 커넥트 거리는 운동 기록 거리만이라 하루 거리가 아님 — 08f가 적은 km(12/7)은 다음 전송 때 지움. 앱 변경 없음(앱 2026-12-08-d와 짝).
@@ -3762,6 +3763,7 @@ function doGet(e){
   if(e.parameter && e.parameter.hcStatus){ let o; try{ o = hcStatusInfo_(); }catch(hsErr){ o = {ok:false, error:String(hsErr)}; } return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); } // 2026-12-08a 워치 수신 상태(설정 카드)
   if(e.parameter && e.parameter.hcReplay){ let o; try{ o = hcReplay_(e.parameter.reset === '1'); }catch(hrErr){ o = {ok:false, error:String(hrErr)}; } return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); } // 2026-12-08a 원본으로 다시 계산
   if(e.parameter && e.parameter.hcCompareNow){ let o; try{ o = {ok:true, done: hcDaily_(SpreadsheetApp.getActiveSpreadsheet(), true)}; }catch(hcErr){ o = {ok:false, error:String(hcErr)}; } return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); } // 2026-12-08a 비교표 지금 갱신
+  if(e.parameter && e.parameter.monthlyCalc){ let o; try{ const l = LockService.getScriptLock(); if(!l.tryLock(20000)) throw new Error('다른 작업 중이에요. 잠시 뒤 다시 눌러 주세요.'); try{ o = insRun_(ss, hcKstDate_(Date.now())); }finally{ l.releaseLock(); } }catch(mcErr){ o = {ok:false, error:String(mcErr && mcErr.message || mcErr)}; } return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); } // 2026-12-09c 월 점검 숫자 지금 계산(설정 탭 버튼)
   if(e.parameter && e.parameter.backups) return handleBackups_(e.parameter.now); // 2026-12-04b: 서버 하루 백업 목록(읽기 전용, now=1이면 10분에 한 번 지금 백업) // 2026-11-22: 일일 레포트(Drive) 목록, 읽기 전용
   if(!light_){
     ensureTriggersInstalled_(); // 앱을 그냥 열기만 해도(=버튼을 누르지 않아도) 여전히 자동으로 한 번 더 확인(이중 안전장치)
@@ -3838,6 +3840,8 @@ function doGet(e){
     weeklyScores: rd_('weekly', () => readSheet_(ss, SHEETS.weeklyScore).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,12)),
     // [2026-10-18 추가] 분석 이후 새 데이터가 들어왔는지(앱 분석 카드 표시용). 실패해도 null.
     inboxStatus: getInboxStatus_(),
+    // [2026-12-09c] 월 점검 숫자(실제 소비 칼로리·효과 분석)·밤별 수면 요약 — 앱은 표시만, 계산은 서버(월 점검 스킬도 같은 Meta 값을 읽음). 실패해도 null.
+    insights: (() => { try{ return insInsights_(ss); }catch(iErr){ return null; } })(),
   };
   stage_('read');
   out.stageMs = stages_; // [2026-11-10] 예: [["triggers",300],["inbox",1500],["read",4200]]
@@ -3904,6 +3908,7 @@ function checkInboxTrigger(){
   processInbox_(ss);
   try{ dailyServerBackup_(ss, false); }catch(bkErr){ Logger.log('하루 백업 실패: ' + bkErr); } // 2026-12-04b: 하루 1번(새벽 3시 이후 첫 실행), 실패해도 인박스 처리와 무관
   try{ hcDaily_(ss, false); }catch(hcErr){ Logger.log('워치 비교표 갱신 실패: ' + hcErr); } // 2026-12-08a: 하루 1번(서울 4시 이후), 실패해도 인박스 처리와 무관
+  try{ insDaily_(ss); }catch(insErr){ Logger.log('월 점검 숫자 계산 실패: ' + insErr); } // 2026-12-09c: 매월 20일 10시 이후 1번(실제 소비 칼로리·효과 분석 → Meta)
   try{ checkAnalysisLag_(); }catch(lagErr){ Logger.log('분석 누락 검사 실패: ' + lagErr); } // 2026-10-13
   try{ inboxRunStatAdd_(ss, Date.now() - t0_); }catch(stErr){ Logger.log('실행 시간 기록 실패: ' + stErr); } // 2026-12-04c
 }
@@ -4362,6 +4367,7 @@ function hcApply_(ss, d, receivedIso){
   const hrN = hcMergeHr_(ss, p.hr);
   const touched = {}; Object.keys(p.hr).forEach(x => { touched[x] = 1; }); p.workouts.concat(p.sleep).forEach(r => { touched[r.date] = 1; });
   if(Object.keys(touched).length) hcFill_(ss, Object.keys(touched));
+  if(p.sleep.length || delS.length || hrN){ try{ insSaveNights_(ss); }catch(nErr){ Logger.log('밤별 수면 요약 실패: ' + nErr); } } // 2026-12-09c: 앱 근력 추천일용
   if(p.steps.length || p.workouts.length || p.sleep.length || hrN){
     const props = PropertiesService.getScriptProperties();
     if(!props.getProperty('HC_COMPARE_START')) props.setProperty('HC_COMPARE_START', hcKstDate_(Date.now()));
@@ -4493,6 +4499,7 @@ function hcDaily_(ss, force){
   const back = [1, 2, 3].map(n => hcKstDate_(Date.now() - n * 86400000));
   hcFill_(ss, back);
   hcBuildCompare_(ss, start, hcKstDate_(Date.now() - 86400000), today);
+  try{ insSaveNights_(ss); }catch(nErr){ Logger.log('밤별 수면 요약 실패: ' + nErr); } // 2026-12-09c: 다시 채운 최저 심박 반영
   try{ // 원본 14일
     const cut = new Date(Date.now() - HC_RAW_KEEP_DAYS_ * 86400000).toISOString().slice(0, 19);
     const it = hcRawFolder_().searchFiles("modifiedDate < '" + cut + "'"); let n = 0;
@@ -4508,6 +4515,205 @@ function hcDaily_(ss, force){
   }catch(hErr){ Logger.log('심박 정리 실패: ' + hErr); }
   }finally{ try{ lock.releaseLock(); }catch(lErr){} }
   return true;
+}
+
+/* =====================================================================================
+ * [2026-12-09c] 워치 데이터 활용 3종(정희님 요청서, 답 "1가 2가 3그대로")
+ *  - 실제 소비 칼로리(Meta monthlyEnergy): 최근 28일 평균 섭취 − (체지방 변화×9,400 + 제지방 변화×1,800) ÷ 28.
+ *    몸 변화는 '최근 7번 평균'(제외 확정 뺌) 기간 처음 vs 끝. 범위 = 인바디 흔들림(앞뒤 7번 평균에서 벗어난 정도)으로 구한
+ *    두 평균 차이의 흔들림 × 2. 식단은 기록 있는 날 전부(질병일 제외, 정희님 답 1가). 식단 20일·인바디 12회 미만이면 계산 보류.
+ *    목표(2,050)는 자동으로 바꾸지 않고 나란히 보여 주기만 한다.
+ *  - 나에게 효과 있었던 것(Meta whatWorked): 주(월~일)마다 행동 숫자와 다음 주 골격근·체지방률 변화(그 주 유효 인바디 평균 → 다음 주 평균).
+ *    항목마다 '좋은 주 절반 vs 나머지'로 나눠 비교, 8주 미만이면 쌓는 중. 원인 단정 없이 '경향'까지만.
+ *    서버가 계산해 Meta에 적고 앱 월 점검 칸과 월 점검 스킬이 같은 값을 읽는다(정희님 답 2가 — 앱·레포트 숫자 어긋남 방지).
+ *  - 근력 추천일: 서버는 밤별 수면 요약(Meta sleepNights)만 적고, 표시 여부는 앱(strengthHint_)이 정한다.
+ *  자동 계산: 매월 20일 서울 10시 이후 첫 1분 확인 때 1번(11시 월 점검 예약 작업이 읽도록). 지금 계산: ?monthlyCalc=1(설정 탭 버튼).
+ *  걸음은 4주 비교가 끝난 2027-01-05 이후 값만 쓴다. 경고·텔레그램·점수 변경 없음.
+ * ===================================================================================== */
+const INS_FAT_KCAL_ = 9400, INS_LEAN_KCAL_ = 1800, INS_DAYS_ = 28;
+const INS_MIN_MEAL_DAYS_ = 20, INS_MIN_IB_ = 12, INS_STEPS_FROM_ = '2027-01-05', INS_WW_MIN_WEEKS_ = 8, INS_NIGHTS_KEEP_ = 40;
+const INS_DRINK_RE_ = /(소주|맥주|와인|막걸리|회식|음주|술자리|하이볼|위스키|양주|(^|[^가-힣])술)/; // 식단 메모의 술·회식 단어(요청서) — '기술·수술'은 제외
+function insMs_(v){ if(Object.prototype.toString.call(v) === '[object Date]') return v.getTime(); const t = Date.parse(String(v || '')); return isFinite(t) ? t : NaN; }
+function insMean_(a){ const b = a.filter(x => x !== null && x !== undefined && isFinite(x)); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; }
+function insR_(v, nd){ if(v === null || v === undefined || !isFinite(v)) return null; const p = Math.pow(10, nd || 0); return Math.round(v * p) / p; }
+function insTrue_(v){ return v === true || String(v).trim().toLowerCase() === 'true'; }
+function insIbValid_(inbody){
+  return (inbody || []).map(r => ({date: wsDate_(r.date), w: dsNum_(r.weight), m: dsNum_(r.muscle), f: dsNum_(r.fat), p: dsNum_(r.fatPct), ex: insTrue_(r.exclude)}))
+    .filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && !r.ex && r.w !== null && r.f !== null && r.w > 0)
+    .map(r => Object.assign(r, {p: r.p !== null ? r.p : r.f / r.w * 100}))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+/** Sleep 시트 조각 → 밤별 {d: 깬 날짜, min: 잔 시간(분), hr: 수면 중 최저 심박}.
+ *  깬 날짜 = 끝난 시각 + 6시간의 서울 날짜(저녁 9시대에 시작한 조각도 그날 밤으로 묶임). 낮 10~18시에 시작한 조각(낮잠)은 뺀다.
+ *  하룻밤 안의 겹친 조각(같은 시각에 시작한 긴 조각·짧은 조각 등)은 '서로 겹치지 않는 조각들의 수면 합이 가장 큰 조합'만 센다. */
+function insSleepNights_(rows){
+  const by = {};
+  (rows || []).forEach(r => {
+    const s = insMs_(r.start), e = insMs_(r.end); if(!isFinite(s) || !isFinite(e) || e <= s) return;
+    const sh = new Date(s + HC_KST_MS_).getUTCHours(); if(sh >= 10 && sh < 18) return;
+    const d = hcKstDate_(e + 6 * 3600000);
+    (by[d] = by[d] || []).push({s: s, e: e, min: Math.max(0, hcNum_(r.sleepMin) || 0), hr: hcNum_(r.minHR)});
+  });
+  return Object.keys(by).sort().map(d => {
+    const ps = by[d].sort((a, b) => a.e - b.e || a.s - b.s), best = [0];
+    for(let i = 0; i < ps.length; i++){
+      let j = i - 1; while(j >= 0 && ps[j].e > ps[i].s + 60000) j--;
+      best.push(Math.max(best[i], best[j + 1] + ps[i].min));
+    }
+    const hrs = ps.map(p => p.hr).filter(v => v !== null && v > 0);
+    return {d: d, min: Math.round(best[ps.length]), hr: hrs.length ? Math.min.apply(null, hrs) : null};
+  }).filter(n => n.min >= 60);
+}
+function insSleepRows_(ss){
+  const sh = hcSheet_(ss, HC_SHEETS_.sleep), v = sh.getDataRange().getValues(), h = v[0] || HC_SHEETS_.sleep.cols;
+  return v.slice(1).filter(r => r[0] !== '' && r[0] !== null).map(r => { const o = {}; h.forEach((k, i) => { o[k] = r[i]; }); return o; });
+}
+function insSaveNights_(ss){
+  const n = insSleepNights_(insSleepRows_(ss)).slice(-INS_NIGHTS_KEEP_);
+  setMeta_(ss, 'sleepNights', JSON.stringify({v: 1, nights: n.map(x => [x.d, x.min, x.hr])}));
+  return n.length;
+}
+/** 실제 소비 칼로리(asof = 계산하는 날, 기간 = 그 전날까지 28일). */
+function insEnergy_(inbody, meals, steps, asof){
+  const end = dsDateMinus_(asof, 1), start = dsDateMinus_(end, INS_DAYS_ - 1);
+  const byDay = {};
+  (meals || []).forEach(m => {
+    const d = wsDate_(m.date); if(d < start || d > end || String(m.specialDayType || '') === 'illness') return;
+    const c = dsNum_(m.calories) || 0; if(c > 0) byDay[d] = (byDay[d] || 0) + c;
+  });
+  const mealDays = Object.keys(byDay).length;
+  const ib = insIbValid_(inbody).filter(r => r.date <= asof);
+  const ibCount = ib.filter(r => r.date >= start).length;
+  const base = {v: 1, asof: asof, from: start, to: end, mealDays: mealDays, ibCount: ibCount, target: KCAL_TARGET_MID_, calcAt: new Date().toISOString()};
+  const need = [];
+  if(mealDays < INS_MIN_MEAL_DAYS_) need.push('식단 기록 ' + mealDays + '일(' + INS_MIN_MEAL_DAYS_ + '일 필요)');
+  if(ibCount < INS_MIN_IB_) need.push('인바디 ' + ibCount + '회(' + INS_MIN_IB_ + '회 필요)');
+  const before = ib.filter(r => r.date <= start).slice(-7), after = ib.slice(-7);
+  if(!need.length && before.length < 7) need.push('기간 앞 인바디 ' + before.length + '회(7회 필요)');
+  if(need.length) return Object.assign(base, {ok: false, reason: need.join(', ')});
+  const intake = Object.keys(byDay).reduce((s, d) => s + byDay[d], 0) / mealDays;
+  const avg = (a, k) => a.reduce((s, r) => s + r[k], 0) / a.length;
+  const f0 = avg(before, 'f'), l0 = avg(before, 'w') - f0, f1 = avg(after, 'f'), l1 = avg(after, 'w') - f1;
+  const store = ((f1 - f0) * INS_FAT_KCAL_ + (l1 - l0) * INS_LEAN_KCAL_) / INS_DAYS_;
+  const tdee = intake - store;
+  // 흔들림: 측정마다 (체지방×9,400 + 제지방×1,800)이 앞뒤 7번 평균에서 벗어난 정도 → 7번 평균 두 개 차이의 흔들림 × 2(약 95%)
+  const win = ib.filter(r => r.date >= dsDateMinus_(start, 10));
+  const en = win.map(r => r.f * INS_FAT_KCAL_ + (r.w - r.f) * INS_LEAN_KCAL_);
+  const res = en.map((v, i) => { const s = en.slice(Math.max(0, i - 3), i + 4); return v - s.reduce((a, b) => a + b, 0) / s.length; });
+  const rm = res.length ? res.reduce((a, b) => a + b, 0) / res.length : 0;
+  const sd = res.length > 1 ? Math.sqrt(res.reduce((a, b) => a + (b - rm) * (b - rm), 0) / res.length) : 0;
+  const half = 2 * sd * Math.sqrt(2 / 7) / INS_DAYS_;
+  const r10 = v => Math.round(v / 10) * 10;
+  const out = Object.assign(base, {ok: true, intake: Math.round(intake), dFat: insR_(f1 - f0, 2), dLean: insR_(l1 - l0, 2),
+    storePerDay: Math.round(store), tdee: r10(tdee), lo: r10(tdee - half), hi: r10(tdee + half), half: Math.round(half),
+    diff: r10(tdee) - KCAL_TARGET_MID_, maFrom: [before[0].date, before[before.length - 1].date], maTo: [after[0].date, after[after.length - 1].date]});
+  const st = (steps || []).filter(s => { const d = wsDate_(s.date); return d >= start && d <= end && d >= INS_STEPS_FROM_ && (dsNum_(s.steps) || 0) > 0; });
+  out.steps = st.length >= 14 ? {avg: Math.round(insMean_(st.map(s => dsNum_(s.steps)))), days: st.length} : null; // 4주 비교 끝(2027-01-05) 뒤부터
+  return out;
+}
+// 항목: [키, 이름, 클수록 좋은가, 단위, 소수, 좋은 쪽 이름]
+const INS_WW_ITEMS_ = [
+  ['sleepH', '수면 시간', true, '시간', 1, '잠을 많이 잔 주'],
+  ['minHR', '수면 중 최저 심박', false, 'bpm', 0, '수면 중 최저 심박이 낮은 주'],
+  ['drink', '회식·음주한 날', false, '일', 1, '술자리가 적은 주'],
+  ['steps', '걸음 수', true, '보', 0, '많이 걸은 주'],
+  ['strength', '근력', true, '회', 1, '근력을 많이 한 주'],
+  ['cardio', '인정 유산소', true, '일', 1, '유산소를 많이 한 주'],
+  ['protein', '단백질 120g 이상', true, '일', 1, '단백질을 잘 챙긴 주'],
+  ['kcal', '평균 섭취', false, 'kcal', 0, '적게 먹은 주'],
+];
+/** 나에게 효과 있었던 것: 주별 표 + 항목별 '좋은 주 절반 vs 나머지' 비교. */
+function insWhatWorked_(inbody, meals, workouts, steps, nights, asof){
+  const ib = insIbValid_(inbody);
+  const mealRows = (meals || []).filter(m => (dsNum_(m.calories) || 0) > 0 && String(m.specialDayType || '') !== 'illness');
+  if(!mealRows.length || !ib.length) return {v: 1, asof: asof, ok: false, reason: '식단 또는 인바디 기록이 없어요.', weeks: 0, items: [], rows: []};
+  const first = mealRows.map(m => wsDate_(m.date)).filter(d => /^\d{4}-/.test(d)).sort()[0];
+  const lastStart = dsDateMinus_(wsWeekStart_(asof), 14); // 다음 주까지 끝난 마지막 주
+  const rows = [];
+  for(let ws = wsWeekStart_(first); ws <= lastStart; ws = dsDateMinus_(ws, -7)){
+    const we = dsDateMinus_(ws, -6), nws = dsDateMinus_(ws, -7), nwe = dsDateMinus_(ws, -13);
+    const now = ib.filter(r => r.date >= ws && r.date <= we), nxt = ib.filter(r => r.date >= nws && r.date <= nwe);
+    if(now.length < 3 || nxt.length < 3) continue;
+    const dSmm = insMean_(nxt.map(r => r.m)) - insMean_(now.map(r => r.m)), dPct = insMean_(nxt.map(r => r.p)) - insMean_(now.map(r => r.p));
+    const wm = mealRows.filter(m => { const d = wsDate_(m.date); return d >= ws && d <= we; });
+    const recDays = {}; wm.forEach(m => { recDays[wsDate_(m.date)] = 1; });
+    const rec = Object.keys(recDays).length;
+    const drinkDays = {}; wm.forEach(m => { if(String(m.specialDayType || '') === 'alcohol' || INS_DRINK_RE_.test(String(m.note || ''))) drinkDays[wsDate_(m.date)] = 1; });
+    const sc = rec >= 4 ? computeWeeklyScore_(ws, workouts || [], meals || [], dsDateMinus_(we, -1)) : null;
+    const c = sc ? sc.counts : null;
+    const nn = (nights || []).filter(n => n.d >= ws && n.d <= we);
+    const hrs = nn.filter(n => n.hr !== null && n.hr > 0);
+    const st = (steps || []).filter(s => { const d = wsDate_(s.date); return d >= ws && d <= we && d >= INS_STEPS_FROM_ && (dsNum_(s.steps) || 0) > 0; });
+    rows.push({ws: ws, dSmm: insR_(dSmm, 2), dPct: insR_(dPct, 2),
+      sleepH: nn.length >= 4 ? insR_(insMean_(nn.map(n => n.min)) / 60, 2) : null,
+      minHR: hrs.length >= 4 ? insR_(insMean_(hrs.map(n => n.hr)), 1) : null,
+      drink: rec >= 4 ? Object.keys(drinkDays).length : null,
+      steps: st.length >= 4 ? Math.round(insMean_(st.map(s => dsNum_(s.steps)))) : null,
+      strength: c ? (c.gymDays || 0) + (c.homeTier || 0) : null, cardio: c ? c.cardioDays : null,
+      protein: c ? c.proteinDays : null, kcal: c ? c.avgKcal : null});
+  }
+  const items = INS_WW_ITEMS_.map(it => {
+    const key = it[0], up = it[2];
+    const ws = rows.filter(r => r[key] !== null && r[key] !== undefined);
+    const o = {key: key, label: it[1], unit: it[3], n: ws.length, need: INS_WW_MIN_WEEKS_};
+    if(key === 'steps' && asof < INS_STEPS_FROM_){ o.status = 'wait'; o.text = '4주 비교가 끝난 뒤(2027-01-05)부터 쌓아요'; return o; }
+    if(ws.length < INS_WW_MIN_WEEKS_){ o.status = 'collecting'; o.text = '데이터 쌓는 중(' + ws.length + '/' + INS_WW_MIN_WEEKS_ + '주)'; return o; }
+    const srt = ws.slice().sort((a, b) => up ? b[key] - a[key] : a[key] - b[key]);
+    const k = Math.floor(srt.length / 2), good = srt.slice(0, k), rest = srt.slice(k);
+    const gv = insMean_(good.map(r => r[key])), rv = insMean_(rest.map(r => r[key]));
+    o.good = {n: good.length, value: insR_(gv, it[4]), dSmm: insR_(insMean_(good.map(r => r.dSmm)), 2), dPct: insR_(insMean_(good.map(r => r.dPct)), 2)};
+    o.rest = {n: rest.length, value: insR_(rv, it[4]), dSmm: insR_(insMean_(rest.map(r => r.dSmm)), 2), dPct: insR_(insMean_(rest.map(r => r.dPct)), 2)};
+    if(gv === rv){ o.status = 'flat'; o.text = '주마다 값이 거의 같아 나눠 볼 수 없어요'; return o; }
+    const dm = o.good.dSmm - o.rest.dSmm, dp = o.good.dPct - o.rest.dPct;
+    const mw = dm >= 0.1 ? '골격근 변화가 더 좋았음' : (dm <= -0.1 ? '골격근 변화가 덜 좋았음' : '골격근은 비슷');
+    const pw = dp <= -0.2 ? '체지방률이 더 내려감' : (dp >= 0.2 ? '체지방률이 덜 내려감' : '체지방률은 비슷');
+    o.status = 'ok'; o.text = it[5] + '에 다음 주 ' + mw + ', ' + pw + '(경향)';
+    const sorted = ws.map(r => r.ws).sort(), mid = sorted[Math.floor(sorted.length / 2)];
+    const early = good.filter(r => r.ws < mid).length;
+    if(early * 3 >= good.length * 2) o.early = '좋은 주 ' + good.length + '주 중 ' + early + '주가 기간 앞쪽이라 시기 차이일 수 있어요';
+    return o;
+  });
+  return {v: 1, asof: asof, ok: true, weeks: rows.length, minWeeks: INS_WW_MIN_WEEKS_, items: items,
+    cols: ['ws', 'dSmm', 'dPct', 'sleepH', 'minHR', 'drink', 'steps', 'strength', 'cardio', 'protein', 'kcal'],
+    rows: rows.map(r => ['ws', 'dSmm', 'dPct', 'sleepH', 'minHR', 'drink', 'steps', 'strength', 'cardio', 'protein', 'kcal'].map(c => r[c])),
+    rule: '이번 주 행동 → 다음 주 유효 인바디 평균 변화(제외 확정 뺌). 항목마다 좋은 주 절반 vs 나머지. 원인 단정 아님', calcAt: new Date().toISOString()};
+}
+/** 계산해서 Meta에 저장(월 점검 자동·설정 버튼). 실제 소비 칼로리는 달마다 최근 12번을 hist로 남긴다. */
+function insRun_(ss, asof){
+  const inbody = readSheet_(ss, SHEETS.inbody), meals = readSheet_(ss, SHEETS.meals), workouts = readSheet_(ss, SHEETS.workouts), steps = readSheet_(ss, SHEETS.steps);
+  let nights = [];
+  try{ nights = insSleepNights_(insSleepRows_(ss)); }catch(e){ Logger.log('수면 읽기 실패: ' + e); }
+  const en = insEnergy_(inbody, meals, steps, asof);
+  let hist = [];
+  try{ const old = JSON.parse(getMeta_(ss, 'monthlyEnergy') || '{}'); hist = Array.isArray(old.hist) ? old.hist : []; }catch(e){}
+  if(en.ok){
+    hist = hist.filter(h => String(h.asof).slice(0, 7) !== asof.slice(0, 7));
+    hist.push({asof: asof, tdee: en.tdee, lo: en.lo, hi: en.hi, intake: en.intake, steps: en.steps ? en.steps.avg : null});
+    hist.sort((a, b) => String(a.asof).localeCompare(String(b.asof))); hist = hist.slice(-12);
+  }
+  const prev = hist.filter(h => h.asof < asof.slice(0, 7)).slice(-1)[0] || null;
+  en.prev = prev; en.hist = hist;
+  setMeta_(ss, 'monthlyEnergy', JSON.stringify(en));
+  const ww = insWhatWorked_(inbody, meals, workouts, steps, nights, asof);
+  setMeta_(ss, 'whatWorked', JSON.stringify(ww));
+  try{ setMeta_(ss, 'sleepNights', JSON.stringify({v: 1, nights: nights.slice(-INS_NIGHTS_KEEP_).map(x => [x.d, x.min, x.hr])})); }catch(e){}
+  return {ok: true, asof: asof, energy: en, whatWorked: {ok: ww.ok, weeks: ww.weeks, items: (ww.items || []).map(i => i.label + ': ' + i.text)}};
+}
+/** doGet 응답용: Meta 3칸(JSON). 밤별 수면 요약이 아직 없으면 1번 만들어 둔다. */
+function insInsights_(ss){
+  const pj = k => { const v = getMeta_(ss, k); if(!v) return null; try{ return JSON.parse(v); }catch(e){ return null; } };
+  let nights = pj('sleepNights');
+  if(!nights){ try{ insSaveNights_(ss); nights = pj('sleepNights'); }catch(e){} }
+  return {monthlyEnergy: pj('monthlyEnergy'), whatWorked: pj('whatWorked'), sleepNights: nights};
+}
+/** 1분 확인에서: 매월 20일 서울 10시 이후 하루 1번. */
+function insDaily_(ss){
+  const k = new Date(Date.now() + HC_KST_MS_);
+  if(k.getUTCDate() !== 20 || k.getUTCHours() < 10) return null;
+  const props = PropertiesService.getScriptProperties(), today = hcKstDate_(Date.now());
+  if(props.getProperty('INS_CALC_DATE') === today) return null;
+  props.setProperty('INS_CALC_DATE', today); // 실패해도 하루 1번만 시도
+  return insRun_(ss, today);
 }
 function hcBuildCompare_(ss, from, to, today){
   const exSteps = {}; readSheet_(ss, SHEETS.steps).forEach(r => { if(hcNum_(r.steps) !== null) exSteps[String(r.date).slice(0, 10)] = hcNum_(r.steps); });

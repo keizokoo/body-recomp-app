@@ -5,6 +5,7 @@
  *            ④ 인바디 입력창 저장 규칙(유형·추가 항목, 2026-12-05-f — 캡처 읽기 검사는 2026-12-05-g 기능 삭제로 뺌)
  *            ⑤ 식단 '내 음식' 빠른 추가: 구성 항목 더하기·하루 합계 다시 계산·빼기(2026-12-05-e)
  *            ⑥ 워치 자동 수신(2026-12-08a·b): 받은 본문 정리·심박 구간·수면 단계·운동 칼로리(calc.py exercise_kcal과 같은 값)·비교표
+ *            ⑦ 워치 데이터 활용 3종(2026-12-09c): 밤별 수면 합치기·실제 소비 칼로리·효과 분석 나누기·근력 추천 조건(앱)
  *            ③ 같은 주에 대해 앱(flexWeekStats_)과 서버의 근력·인정 유산소 횟수 일치(반복되던 "앱·서버 점수 다름" 재발 방지)
  */
 import { loadGas, withApp, same, report } from './golden-lib.mjs';
@@ -230,5 +231,58 @@ add('식단 빠른 추가: 빈 날 3번 더하기', [425, 27, 40.5, 3], mq.a);
 add('식단 빠른 추가: 합계만 있던 날 보존', [1100, 76, 98, 2], mq.b);
 add('식단 빠른 추가: 합계≠구성인 날은 더하기만', [1099, 50 + 1, 90 + 25, 2], mq.c);
 add('식단 빠른 추가: 한 줄 빼기', [250, 13, 26, 2], mq.d);
+
+// ⑦ 워치 데이터 활용 3종(Code.gs 2026-12-09c / 앱 2026-12-09-a) — 가짜 예시. 손계산:
+//  밤 합치기: 1/2 밤 = A(23:00~07:00, 450분) vs 같은 시각 시작 B(23:00~03:00, 220분)+C(03:30~07:10, 240분) → 겹치지 않는 조합 최대 460, 최저 심박 = 조각 중 최소 50
+//            1/3 밤 = 저녁 21:40 조각 45분(끝+6시간이 1/3이라 같은 밤) + 23:10~06:30 400분 = 445, 심박 54 / 14시 낮잠 제외 / 50분짜리 밤은 60분 미만이라 제외
+const T = (d, h) => d + 'T' + h + ':00+09:00';
+const sleepRows = [
+  { start: T('2027-01-01', '23:00'), end: T('2027-01-02', '07:00'), sleepMin: 450, minHR: 52 },
+  { start: T('2027-01-01', '23:00'), end: T('2027-01-02', '03:00'), sleepMin: 220, minHR: 50 },
+  { start: T('2027-01-02', '03:30'), end: T('2027-01-02', '07:10'), sleepMin: 240, minHR: 55 },
+  { start: T('2027-01-02', '21:40'), end: T('2027-01-02', '22:30'), sleepMin: 45, minHR: '' },
+  { start: T('2027-01-02', '23:10'), end: T('2027-01-03', '06:30'), sleepMin: 400, minHR: 54 },
+  { start: T('2027-01-03', '14:00'), end: T('2027-01-03', '15:00'), sleepMin: 60, minHR: 48 },
+  { start: T('2027-01-04', '05:00'), end: T('2027-01-04', '05:50'), sleepMin: 50, minHR: 51 },
+];
+add('밤별 수면 합치기(겹침·저녁 조각·낮잠·짧은 밤)', [['2027-01-02', 460, 50], ['2027-01-03', 445, 54]],
+  JSON.parse(JSON.stringify(gas.insSleepNights_(sleepRows).map(n => [n.d, n.min, n.hr]))));
+//  실제 소비 칼로리(기준일 3/1 → 기간 2/1~2/28): 식단 2/10 질병일 제외, 2/11은 두 줄(1,200+1,000) → 27일, (26×2,000+2,200)/27 = 2,007.4
+//  인바디 1/20~2/21 체중 70·체지방 14, 2/22~3/1 체지방 13.6(2/25는 제외 확정이라 체지방 20이어도 무시) → 처음 7번 평균(1/26~2/1) 체지방 14·제지방 56, 끝(2/22~3/1, 2/25 뺌) 13.6·56.4
+//  쌓인 양 = (−0.4×9,400 + 0.4×1,800)/28 = −108.6/일 → 2,007.4 + 108.6 = 2,116 → 10 단위 2,120, 목표 2,050보다 +70, 창 안 인바디 29−1 = 28회
+//  몸 에너지가 그대로인 경우(체지방 −0.18·제지방 +0.94: −1,692+1,692 = 0) → 흔들림 0, 2,007.4 → 2,010(범위 2,010~2,010)
+const dayList = (a, b) => { const o = []; for (let t = Date.parse(a + 'T00:00:00Z'); t <= Date.parse(b + 'T00:00:00Z'); t += 86400000) o.push(new Date(t).toISOString().slice(0, 10)); return o; };
+const enMeals = dayList('2027-02-01', '2027-02-28').map(d => ({ date: d, calories: d === '2027-02-11' ? 1200 : (d === '2027-02-10' ? 500 : 2000), specialDayType: d === '2027-02-10' ? 'illness' : '' }))
+  .concat([{ date: '2027-02-11', calories: 1000, specialDayType: '' }]);
+const enIb = (f2, w2) => dayList('2027-01-20', '2027-03-01').map(d => d === '2027-02-25' ? { date: d, weight: 70, muscle: 30, fat: 20, exclude: 'TRUE' }
+  : (d >= '2027-02-22' ? { date: d, weight: w2, muscle: 30, fat: f2 } : { date: d, weight: 70, muscle: 30, fat: 14 }));
+const en1 = gas.insEnergy_(enIb(13.6, 70), enMeals, [], '2027-03-01');
+add('실제 소비 칼로리: 식단 일수·평균·인바디 수', [27, 2007, 28], [en1.mealDays, en1.intake, en1.ibCount]);
+add('실제 소비 칼로리: 몸 변화·쌓인 양·결과·목표 차이', [-0.4, 0.4, -109, 2120, 70], [en1.dFat, en1.dLean, en1.storePerDay, en1.tdee, en1.diff]);
+const en2 = gas.insEnergy_(enIb(13.82, 70.76), enMeals, [], '2027-03-01');
+add('실제 소비 칼로리: 몸 에너지 그대로면 섭취와 같고 범위 0', [2010, 2010, 2010, 0], [en2.tdee, en2.lo, en2.hi, en2.half]);
+const en3 = gas.insEnergy_(enIb(13.6, 70), enMeals.filter(m => m.date >= '2027-02-10'), [], '2027-03-01');
+add('실제 소비 칼로리: 식단 20일 미만이면 계산 보류(2/10 질병일 빼고 18일)', [false, true], [en3.ok, /식단 기록 18일/.test(en3.reason)]);
+//  효과 분석: 1/4(월)~3/14 인바디 매일, 골격근 주 평균 30.0 → 짝수 주(잠 8시간) 다음 주 +0.3, 홀수 주(6시간 40분) 다음 주 +0 / 체지방률 그대로
+//  기준일 3/15 → 1/4~3/1 9주. 잠 상위 floor(9/2)=4주 = 1/4·1/18·2/1·2/15(동점은 날짜순) → 다음 주 골격근 +0.3 vs 나머지 5주 (0.3+0×4)/5 = +0.06 → 차이 0.24 ≥ 0.1 → '더 좋았음'
+//  나머지 잠 평균 (8+6.667×4)/5 = 6.9시간 / 술자리: 첫 주 '회식'(1/5)·'alcohol'(1/7) = 2일('기술·수술'은 술 아님) / 섭취는 매주 같아 나눌 수 없음
+const wwIb = dayList('2027-01-04', '2027-03-14').map((d, i) => { const w = Math.floor(i / 7); return { date: d, weight: 70, fat: 14, fatPct: 20, muscle: 30 + 0.3 * Math.ceil(w / 2) }; });
+const wwMeals = dayList('2027-01-04', '2027-03-14').map(d => ({ date: d, calories: 2000, protein: 100, note: d === '2027-01-05' ? '회식 삼겹살' : (d === '2027-01-06' ? '수술 후 기술 공부' : ''), specialDayType: d === '2027-01-07' ? 'alcohol' : '' }));
+const wwNights = dayList('2027-01-04', '2027-03-14').map((d, i) => ({ d, min: Math.floor(i / 7) % 2 ? 400 : 480, hr: null }));
+const ww = JSON.parse(JSON.stringify(gas.insWhatWorked_(wwIb, wwMeals, [], [], wwNights, '2027-03-15')));
+const wwSleep = ww.items.find(i => i.key === 'sleepH');
+add('효과 분석: 주 수·잠 나누기(좋은 주 4 vs 5)', [9, 4, 8, 5, 6.9, 0.3, 0.06], [ww.weeks, wwSleep.good.n, wwSleep.good.value, wwSleep.rest.n, wwSleep.rest.value, wwSleep.good.dSmm, wwSleep.rest.dSmm]);
+add('효과 분석: 문장(경향까지만)', '잠을 많이 잔 주에 다음 주 골격근 변화가 더 좋았음, 체지방률은 비슷(경향)', wwSleep.text);
+add('효과 분석: 첫 주 술자리 날 수(메모·특별한 날)', 2, ww.rows[0][ww.cols.indexOf('drink')]);
+add('효과 분석: 8주 미만·같은 값 처리', ['collecting', 'flat'], [ww.items.find(i => i.key === 'minHR').status, ww.items.find(i => i.key === 'kcal').status]);
+//  근력 추천(앱): 1/1~1/20 밤 20개(7시간·55) → 기준 420분·55. 오늘(1/21) 400분(≥378)·57(≤58)·어제·오늘 근력 없음·이번 주 1회 → 표시
+const sh = await withApp('index.html', page => page.evaluate(() => {
+  const base = []; for (let i = 1; i <= 20; i++) base.push(['2027-01-' + String(i).padStart(2, '0'), 420, 55]);
+  const t = '2027-01-21';
+  const run = (last, sd, wk, b) => strengthHint_((b || base).concat([last]), t, sd, wk).show;
+  return [run([t, 400, 57], [], 1), run([t, 400, 59], [], 1), run([t, 370, 57], [], 1), run([t, 400, 57], ['2027-01-20'], 1),
+    run([t, 400, 57], [], 2), run([t, 400, 57], ['2027-01-19'], 1), run([t, 400, 57], [], 1, base.slice(7))];
+}));
+add('근력 추천 조건(맞음·심박·잠·어제 근력·주 2회·그제 근력·밤 13개)', [true, false, false, false, false, true, false], sh);
 
 report(results);
