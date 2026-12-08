@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-08f'; // [2026-12-08f] 걸음 먼저 전환(정희님 "가"): 워치 하루 걸음·거리(km)를 기존 Steps 시트에 updatedAt과 함께 자동 기록(kcal·floors 유지, 잘린 날 제외). 운동·수면·점수는 4주 비교 그대로. 앱 변경 없음(앱 2026-12-08-d와 짝).
+const CODE_VERSION_ = '2026-12-08g'; // [2026-12-08g] 걸음 자동 기록에서 km 빼기: 헬스 커넥트 거리는 운동 기록 거리만이라 하루 거리가 아님 — 08f가 적은 km(12/7)은 다음 전송 때 지움. 앱 변경 없음(앱 2026-12-08-d와 짝).
+// 이전: const CODE_VERSION_ = '2026-12-08f'; // [2026-12-08f] 걸음 먼저 전환(정희님 "가"): 워치 하루 걸음·거리(km)를 기존 Steps 시트에 updatedAt과 함께 자동 기록(kcal·floors 유지, 잘린 날 제외). 운동·수면·점수는 4주 비교 그대로. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08e'; // [2026-12-08e] HC_Other 날짜 합계(거리)를 건너뛰지 않고 같은 날 큰 값 유지(첫 전송의 거리 11/15~12/5가 빠졌던 것). 앱 변경 없음(앱 2026-12-08-d와 짝). 기존 시트·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-08d'; // [2026-12-08d] 정희님 "주는 데이터 저장 같이": 총 칼로리·체중·체지방·기초대사·산소 포화도·거리 등 정리하지 않던 종류를 새 탭 HC_Other에 저장(앞으로 켜는 종류도 자동, 저장만 — 비교·점수엔 안 씀). 앱 2026-12-08-d 짝. 기존 Steps·Workouts·InBody·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-08c'; // [2026-12-08c] 운동 평균·최고 심박을 1분 심박으로 채움(헬스 커넥트 운동 기록엔 심박이 안 옴), HC_HR에 분 최고 추가. 앱 변경 없음(앱 2026-12-08-c와 짝). 기존 Steps·Workouts·점수 변경 없음.
@@ -4350,21 +4351,25 @@ function hcApply_(ss, d, receivedIso){
   }
   return {steps: p.steps.length, exercise: p.workouts.length, sleep: p.sleep.length, vo2: p.vitals.length, hrMin: hrN, deleted: p.deleted.length, skippedSteps: p.skippedSteps, other: p.other.length};
 }
-/** 2026-12-08f 걸음 먼저 전환(정희님 "가"): HC 하루 걸음(+같은 날 거리 km)을 기존 Steps 시트에 updatedAt과 함께 덮어쓰기 — 채팅 걸음 입력 없이 앱·분석이 바로 씀.
- *  kcal·floors는 손대지 않음(keepCols). 날짜 목록은 이번 전송에 들어온 걸음·거리 날짜. 읽는 값은 새 탭(HC_Steps·HC_Other)에서 — 잘린 날은 거기에 없으므로 쓰지 않음. */
+/** 2026-12-08f 걸음 먼저 전환(정희님 "가"): HC 하루 걸음을 기존 Steps 시트에 updatedAt과 함께 덮어쓰기 — 채팅 걸음 입력 없이 앱·분석이 바로 씀.
+ *  km·kcal·floors는 손대지 않음(keepCols). 2026-12-08g: 헬스 커넥트 '거리'는 삼성 헬스가 운동 기록에만 적어 하루 전체 거리가 아님(12/7: 걷기 두 번 합만) →
+ *  km에 쓰지 않고, 08f가 이미 적은 km(= 그날 HC 거리와 같은 값)만 지움. 잘린 날은 HC_Steps에 없으므로 쓰지 않음. */
 function hcWriteSteps_(ss, dates){
   const want = {}; dates.forEach(d => { want[d] = 1; });
   const steps = hcRead_(ss, HC_SHEETS_.steps).rows.filter(r => want[r.date]);
   const dist = hcRead_(ss, HC_SHEETS_.other).rows.filter(r => r.type === 'distance' && want[r.date]);
-  const recs = hcStepsRecords_(steps, dist, hcKstIso_(Date.now()));
+  let cur = []; try{ cur = readSheet_(ss, SHEETS.steps).filter(r => want[String(r.date).slice(0, 10)]); }catch(e){}
+  const recs = hcStepsRecords_(steps, dist, cur, hcKstIso_(Date.now()));
   if(recs.length) upsertSheet_(ss, SHEETS.steps, recs, null, ['km', 'kcal', 'floors']);
 }
-/** (순수) HC_Steps 줄 + HC_Other 거리 줄 → Steps 시트 레코드. 거리는 같은 날 가장 큰 값을 km 소수 둘째 자리로. 걸음이 없는 날은 만들지 않음. */
-function hcStepsRecords_(stepRows, distRows, nowIso){
-  const km = {}; distRows.forEach(r => { const v = hcNum_(r.value); if(v !== null && (km[r.date] === undefined || v > km[r.date])) km[r.date] = v; });
+/** (순수) HC_Steps 줄 → Steps 레코드. km은 보내지 않아 시트 값 유지, 단 시트 km이 그날 HC 거리(소수 둘째 자리)와 같으면 08f가 잘못 적은 값이라 null로 지움. */
+function hcStepsRecords_(stepRows, distRows, curRows, nowIso){
+  const km = {}; distRows.forEach(r => { const v = hcNum_(r.value); if(v !== null) (km[r.date] = km[r.date] || []).push(Math.round(v * 100) / 100); });
+  const curKm = {}; (curRows || []).forEach(r => { curKm[String(r.date).slice(0, 10)] = hcNum_(r.km); });
   return stepRows.filter(r => hcNum_(r.steps) !== null).map(r => {
     const rec = {date: r.date, steps: Math.round(hcNum_(r.steps)), updatedAt: nowIso};
-    if(km[r.date] !== undefined) rec.km = Math.round(km[r.date] * 100) / 100;
+    const ck = curKm[r.date];
+    if(ck !== null && ck !== undefined && (km[r.date] || []).indexOf(Math.round(ck * 100) / 100) !== -1) rec.km = null;
     return rec;
   });
 }
