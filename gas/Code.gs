@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-08b'; // [2026-12-08b] 첫 수신 검토 반영(앱 2026-12-08-c 짝): 운동 번호 0 = 삼성 '기구 운동'(근력)으로, 하루 걸음은 48시간 읽기 창 앞에서 잘린 첫날을 건너뜀. 기존 Steps·Workouts·점수 변경 없음. 전송마다 온 데이터 종류를 HC_STAT last.types에 남김(앱 카드 표시).
+const CODE_VERSION_ = '2026-12-08c'; // [2026-12-08c] 운동 평균·최고 심박을 1분 심박으로 채움(헬스 커넥트 운동 기록엔 심박이 안 옴), HC_HR에 분 최고 추가. 앱 변경 없음(앱 2026-12-08-c와 짝). 기존 Steps·Workouts·점수 변경 없음.
+// 이전: const CODE_VERSION_ = '2026-12-08b'; // [2026-12-08b] 첫 수신 검토 반영(앱 2026-12-08-c 짝): 운동 번호 0 = 삼성 '기구 운동'(근력)으로, 하루 걸음은 48시간 읽기 창 앞에서 잘린 첫날을 건너뜀. 기존 Steps·Workouts·점수 변경 없음. 전송마다 온 데이터 종류를 HC_STAT last.types에 남김(앱 카드 표시).
 // 이전: const CODE_VERSION_ = '2026-12-08a'; // [2026-12-08a] 워치 자동 수신 4주 비교 기록(앱 2026-12-08-a 짝): ?hc=1 전송을 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR·HC_Compare)에만 기록, 원본 Drive 14일 보관. 기존 Steps·Workouts·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-05c'; // [2026-12-05c] 인박스 처리 실패 알림 정리(앱 2026-12-05-g 짝): 실패 파일은 파일마다 1번만(이유 포함, 매분 반복 안 함), 10분 넘게 남은 파일 1번 알림, 채팅 업로드 필수 칸(날짜 등) 검사. 점수·시트 구조 변경 없음.
 // 이전: [2026-12-05b] [2026-12-05b] InBody 시트에 인바디 앱 '상세' 화면 항목 8칸 추가(앱 2026-12-05-f 짝). 보내오지 않은 칸은 시트 값 유지(업데이트 안 된 기기가 지우지 않게). 점수 변경 없음.
@@ -4076,15 +4077,16 @@ function hcParse_(d, receivedIso){
     if(a === null || n === null) return;
     out.vitals.push({date: hcKstDate_(a), vo2max: hcR1_(n), source: hcOrigin_(v), receivedAt: receivedIso});
   });
-  const acc = {}; // 날짜 → 분 → [합, 개수, 최저]
+  const acc = {}; // 날짜 → 분 → [합, 개수, 최저, 최고]
   (Array.isArray(d.heart_rate) ? d.heart_rate : []).forEach(h => {
     const a = hcMs_(h.time); const avg = hcNum_(h.avg !== undefined ? h.avg : h.bpm); const mn = hcNum_(h.min !== undefined ? h.min : h.bpm);
+    const mx = hcNum_(h.max !== undefined ? h.max : h.bpm);
     if(a === null || avg === null) return;
     const dt = hcKstDate_(a), m = hcKstMinute_(a);
-    const day = acc[dt] || (acc[dt] = {}); const c = day[m] || (day[m] = [0, 0, Infinity]);
-    c[0] += avg; c[1]++; c[2] = Math.min(c[2], mn === null ? avg : mn);
+    const day = acc[dt] || (acc[dt] = {}); const c = day[m] || (day[m] = [0, 0, Infinity, -Infinity]);
+    c[0] += avg; c[1]++; c[2] = Math.min(c[2], mn === null ? avg : mn); c[3] = Math.max(c[3], mx === null ? avg : mx);
   });
-  Object.keys(acc).forEach(dt => { const o = {}; Object.keys(acc[dt]).forEach(m => { const c = acc[dt][m]; o[m] = [Math.round(c[0] / c[1]), Math.round(c[2])]; }); out.hr[dt] = o; });
+  Object.keys(acc).forEach(dt => { const o = {}; Object.keys(acc[dt]).forEach(m => { const c = acc[dt][m]; o[m] = [Math.round(c[0] / c[1]), Math.round(c[2]), Math.round(c[3])]; }); out.hr[dt] = o; });
   (Array.isArray(d.deleted) ? d.deleted : []).forEach(x => { if(x && x.id) out.deleted.push({type: String(x.type || ''), id: String(x.id)}); });
   return out;
 }
@@ -4116,6 +4118,16 @@ function hcZones_(hrDays, startMs, endMs){
     if(b < HC_HR_ZONES_[0]) z['105미만']++; else if(b < HC_HR_ZONES_[1]) z['체중조절']++; else if(b < HC_HR_ZONES_[2]) z['유산소']++; else if(b < HC_HR_ZONES_[3]) z['무산소']++; else z['최대']++;
   }
   return any ? z : null;
+}
+/** 운동 시간 동안 1분 심박의 평균(분 평균들의 평균)·최고(분 최고, 옛 줄은 분 평균). 심박이 없으면 null. 헬스 커넥트 운동 기록엔 평균·최고 심박이 안 와서(2026-12-08 확인) 이걸로 채움. */
+function hcHrStats_(hrDays, startMs, endMs){
+  let sum = 0, n = 0, mx = null;
+  for(let t = Math.floor(startMs / 60000) * 60000; t < endMs; t += 60000){
+    const v = (hrDays[hcKstDate_(t)] || {})[hcKstMinute_(t)];
+    if(!v) continue;
+    sum += v[0]; n++; const top = v[2] !== undefined ? v[2] : v[0]; if(mx === null || top > mx) mx = top;
+  }
+  return n ? {avg: Math.round(sum / n), max: mx, minutes: n} : null;
 }
 function hcMinHr_(hrDays, startMs, endMs){
   let mn = null;
@@ -4310,7 +4322,10 @@ function hcFill_(ss, dates){
   }
   ws.forEach(r => {
     const a = hcMs_(r.start), b = hcMs_(r.end);
-    if(a !== null && b !== null){ const z = hcZones_(hrDays, a, b); if(z) r.hrZoneMin = JSON.stringify(z); }
+    if(a !== null && b !== null){
+      const z = hcZones_(hrDays, a, b); if(z) r.hrZoneMin = JSON.stringify(z);
+      if(r.avgHR === '' || r.avgHR === null || r.avgHR === undefined){ const hs = hcHrStats_(hrDays, a, b); if(hs){ r.avgHR = hs.avg; r.maxHR = hs.max; } }
+    }
     const wRow = inbody.filter(x => String(x.date).slice(0, 10) <= r.date).sort((x, y) => String(x.date).localeCompare(String(y.date))).pop();
     const kmh = (hcNum_(r.distanceKm) && hcNum_(r.durationMin)) ? hcNum_(r.distanceKm) / (hcNum_(r.durationMin) / 60) : null;
     const ty = String(r.hcType);
