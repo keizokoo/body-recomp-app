@@ -610,7 +610,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-08-b (워치 수신 카드: 서버가 아직 새 버전이 아니면 주소 칸을 비워 두지 않고 "서버 반영 대기" 안내. 짝: Code.gs 2026-12-08a(변경 없음))';
+const APP_BUILD_VERSION = '2026-12-08-c (워치 첫 수신 검토 반영: 카드에 마지막 전송의 데이터 종류·심박 누락 안내. 짝: Code.gs 2026-12-08b)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1927,6 +1927,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-08-c','워치 첫 수신 검토 반영 — 설정 탭 워치 카드에 "마지막 전송에 온 것"(걸음·운동·수면 등)을 보여 주고, 심박이 안 오거나 안 받기로 한 종류(총 칼로리·체중·체지방·기초대사)가 오면 HC Webhook에서 켜고 끌 곳을 안내. 서버(Code.gs 2026-12-08b): 운동 번호 0을 삼성 \'기구 운동\'(근력)으로 정리(11/22·11/29·12/5 PT 시각과 일치), 하루 걸음은 HC Webhook 48시간 읽기 창 앞에서 잘린 첫날(첫 전송의 12/6 등)을 건너뜀, "원본으로 다시 계산" 때 남아 있는 원본이 만든 걸음 줄을 먼저 지우고 다시 쌓음. 기존 Steps·Workouts·점수 변경 없음. sw v27.'],
   ['2026-12-08-b','워치 수신 카드 보완 — 요청서를 합친 직후(서버 반영 전) [상태 보기]를 누르면 옛 서버가 받는 주소용 비밀키를 몰라 주소 칸이 아무 말 없이 비어 보이던 것을, "서버 반영 대기(5분쯤) — 텔레그램 ✅ 뒤 다시" 안내로 바꿈. 서버 변경 없음.'],
   ['2026-12-08-a','워치 자동 수신 — 4주 비교 기록(정희님 2026-12-08 결정). 헬스 커넥트 → HC Webhook이 15분마다 보내는 걸음·운동·수면·최대 산소 소비량·심박을 서버가 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR)에만 저장하고, 하루 1번 HC_Compare에 채팅 기록과 비교표(걸음 차이%·운동 짝)를 만듦. 받은 원본은 Drive에 14일 보관(규칙이 틀리면 "원본으로 다시 계산"). 설정 탭에 "⌚ 워치 자동 수신(비교 중)" 카드(마지막 수신·오늘 걸음·운동 건수·받는 주소 복사·N/4주). 기존 Steps·Workouts·점수·운동 목록은 그대로. Code.gs 2026-12-08a와 짝.'],
   ['2026-12-05-g','정희님 결정(식단·근력·인바디는 Claude 채팅으로 기록) 반영 — ① 인바디 앱 캡처 읽기(사진 글자 읽기·검산·되돌리기 줄) 삭제, 대시보드 버튼은 "＋ 인바디 입력"으로 수기 입력창을 엶(유형 I·C·D 버튼·추가 항목은 그대로) ② 식단 입력창의 "🍽 내 음식에서 더하기" 숨김(이미 넣은 구성 항목·즐겨찾기는 그대로) ③ 서버(Code.gs 2026-12-05c): 채팅 업로드 파일 처리 실패 알림을 파일마다 1번만(이유 포함, 예전엔 1분마다 반복), 10분 넘게 남은 파일 1번 알림, 반영 전 필수 칸(날짜·운동 이름·체중 등) 확인. sw v24.'],
@@ -6961,6 +6962,19 @@ function hcReceiveUrl_(){
   const d = hcUi.data; if(!url || !d || !d.key) return '';
   return url + (url.includes('?')?'&':'?') + 'hc=1&k=' + d.key;
 }
+// 2026-12-08-c: 마지막 전송에 실제로 온 데이터 종류 — 심박이 빠졌거나 안 받기로 한 종류가 오면 HC Webhook 설정을 고치라고 알림(서버 Code.gs 2026-12-08b가 last.types를 줌)
+const HC_TYPE_NAMES_ = {steps:'걸음', exercise:'운동', sleep:'수면', heart_rate:'심박', vo2_max:'최대 산소', distance:'거리', total_calories:'총 칼로리', weight:'체중', body_fat:'체지방', basal_metabolic_rate:'기초대사', oxygen_saturation:'산소 포화도', active_calories:'활동 칼로리', lean_body_mass:'제지방', height:'키'};
+const HC_TYPES_OFF_ = ['total_calories','weight','body_fat','basal_metabolic_rate','oxygen_saturation','active_calories','lean_body_mass','height'];
+function hcTypesLine_(types){
+  if(!types) return '';
+  const list = String(types).split(',').filter(Boolean);
+  const nm = k => HC_TYPE_NAMES_[k] || k;
+  const off = list.filter(k => HC_TYPES_OFF_.includes(k));
+  const noHr = !list.includes('heart_rate');
+  return `<br>마지막 전송에 온 것: ${esc(list.map(nm).join(' · '))}`
+    + (noHr ? `<br><span class="warn-text">⚠️ 심박이 안 와요 — HC Webhook의 데이터 유형에서 "심박수"를 켜 주세요(헬스 커넥트 권한도)</span>` : '')
+    + (off.length ? `<br><span class="warn-text">⚠️ 안 받기로 한 종류가 와요(${esc(off.map(nm).join(' · '))}) — HC Webhook 데이터 유형에서 꺼 주세요(서버는 쓰지 않음)</span>` : '');
+}
 function hcStatusHtml_(){
   if(hcUi.error) return `<div class="msg-error" style="margin-bottom:8px;">불러오기 실패: ${esc(hcUi.error)}</div>`;
   const d = hcUi.data;
@@ -6974,6 +6988,7 @@ function hcStatusHtml_(){
       마지막 수신: <b>${st.lastRecv ? esc(st.lastRecv.slice(5,16).replace('T',' ')) + ' (' + esc(hcAgo_(st.lastRecv)) + ')' : '아직 없음'}</b><br>
       오늘 받은 것: 걸음 <b>${d.todaySteps != null ? Number(d.todaySteps).toLocaleString() : '–'}</b> · 운동 <b>${d.todayWorkouts || 0}</b>건 · 전송 ${st.d === d.today ? (st.n || 0) : 0}번<br>
       비교 기간: ${weeks}${d.compareAt ? ' · 비교표 갱신 ' + esc(d.compareAt) : ''}
+      ${hcTypesLine_(st.last && st.last.types)}
       ${st.rejected ? `<br>비밀키가 틀린 전송: ${st.rejected}번(마지막 ${esc(hcAgo_(st.rejectedAt))}) — 주소를 다시 복사해 붙여넣어 주세요` : ''}
       ${errNew ? `<br><span class="warn-text">⚠️ 받은 내용 정리 중 오류(원본은 저장됨): ${esc(String(st.lastError || '').slice(0,120))}</span>` : ''}
     </div>

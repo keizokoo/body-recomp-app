@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-08a'; // [2026-12-08a] 워치 자동 수신 4주 비교 기록(앱 2026-12-08-a 짝): ?hc=1 전송을 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR·HC_Compare)에만 기록, 원본 Drive 14일 보관. 기존 Steps·Workouts·점수 변경 없음.
+const CODE_VERSION_ = '2026-12-08b'; // [2026-12-08b] 첫 수신 검토 반영(앱 2026-12-08-c 짝): 운동 번호 0 = 삼성 '기구 운동'(근력)으로, 하루 걸음은 48시간 읽기 창 앞에서 잘린 첫날을 건너뜀. 기존 Steps·Workouts·점수 변경 없음. 전송마다 온 데이터 종류를 HC_STAT last.types에 남김(앱 카드 표시).
+// 이전: const CODE_VERSION_ = '2026-12-08a'; // [2026-12-08a] 워치 자동 수신 4주 비교 기록(앱 2026-12-08-a 짝): ?hc=1 전송을 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR·HC_Compare)에만 기록, 원본 Drive 14일 보관. 기존 Steps·Workouts·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-05c'; // [2026-12-05c] 인박스 처리 실패 알림 정리(앱 2026-12-05-g 짝): 실패 파일은 파일마다 1번만(이유 포함, 매분 반복 안 함), 10분 넘게 남은 파일 1번 알림, 채팅 업로드 필수 칸(날짜 등) 검사. 점수·시트 구조 변경 없음.
 // 이전: [2026-12-05b] [2026-12-05b] InBody 시트에 인바디 앱 '상세' 화면 항목 8칸 추가(앱 2026-12-05-f 짝). 보내오지 않은 칸은 시트 값 유지(업데이트 안 된 기기가 지우지 않게). 점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-05a'; // [2026-12-05a] 앱 저장 시각(APP_POST_MS)·하루 백업 날짜를 ?summary=1에 추가(마이라이프 오늘 화면 '세 앱 백업' 줄, 앱3종 2차점검 E-5). 점수·시트 변경 없음.
@@ -4007,13 +4008,14 @@ const HC_RAW_KEEP_DAYS_ = 14, HC_HR_KEEP_DAYS_ = 35, HC_COMPARE_WEEKS_ = 4;
 const HC_HR_ZONES_ = [105, 122, 140, 157]; // 105미만 | 체중조절 105~121 | 유산소 122~139 | 무산소 140~156 | 최대 157이상
 // 헬스 커넥트 운동 종류 번호 → 이름·종류(비교 짝짓기용). 없는 번호는 '운동(번호 N)'·기타로 저장(원래 번호는 hcType에 남음).
 const HC_TYPES_ = {
-  '0':['기타 운동','etc'], '8':['자전거','cardio'], '9':['실내 자전거','cardio'], '13':['맨몸 운동','strength'], '25':['일립티컬','cardio'],
+  '0':['기구 운동','strength'], '8':['자전거','cardio'], '9':['실내 자전거','cardio'], '13':['맨몸 운동','strength'], '25':['일립티컬','cardio'],
   '32':['골프','golf'], '36':['인터벌 운동','cardio'], '37':['등산','cardio'], '48':['필라테스','etc'], '54':['로잉머신','cardio'],
   '56':['달리기','cardio'], '57':['러닝머신','cardio'], '68':['계단 오르기','cardio'], '69':['계단 머신','cardio'], '70':['근력 운동','strength'],
   '71':['스트레칭','etc'], '74':['수영','cardio'], '79':['걷기','cardio'], '81':['웨이트','strength'], '83':['요가','etc']
 };
 // 운동 칼로리 상한용 2024 신체활동 컴펜디움 MET(분석 스킬 standards-2026-11-07·energy-logic-evidence에서 확인한 값만). 골프·달리기는 확인안됨 → 이력만.
 const HC_MET_STRENGTH_ = [3.5, 6.0];
+const HC_LOOKBACK_MS_ = 48 * 3600000; // HC Webhook 읽기 창(LOOKBACK_HOURS 48)
 function hcWalkMet_(kmh){ // 걷기 속도별(마일/시): 2.0~2.4 2.8 / 2.5 3.0 / 2.8~3.4 3.8 / 3.5~3.9 4.8 — 속도 모르면 2.8~3.8, 4mph 이상은 확인안됨
   if(kmh === null || kmh === undefined || !(kmh > 0)) return [2.8, 3.8];
   const mph = kmh / 1.609344;
@@ -4041,10 +4043,13 @@ function hcTypeInfo_(type){
 /** 받은 본문 → 시트에 넣을 행들(순수). 하루 걸음은 서울 자정에 시작하는 '하루 합계'만(첫 전송의 잘린 날·시간 단위 설정은 건너뜀). */
 function hcParse_(d, receivedIso){
   const out = {steps: [], workouts: [], sleep: [], vitals: [], hr: {}, deleted: [], skippedSteps: 0};
+  // HC Webhook은 보낸 시각부터 48시간 전까지만 읽는다. 1.9.x는 그 창의 첫날(잘린 날)도 시작을 자정으로 적어 보내므로(실제 2026-12-08 첫 전송: 12/6 21:55~24:00만 센 값),
+  // 하루의 시작이 '보낸 시각 − 48시간'보다 앞이면 잘린 날로 보고 건너뛴다.
+  const sentMs = hcMs_(d.timestamp), winStart = sentMs === null ? null : sentMs - HC_LOOKBACK_MS_ - 60000;
   (Array.isArray(d.steps) ? d.steps : []).forEach(s => {
     const a = hcMs_(s.start_time), b = hcMs_(s.end_time), c = hcNum_(s.count);
     if(a === null || c === null) return;
-    if(hcKstMinute_(a) !== 0 || (b !== null && b - a > 86400000 + 60000)){ out.skippedSteps++; return; }
+    if(hcKstMinute_(a) !== 0 || (b !== null && b - a > 86400000 + 60000) || (winStart !== null && a < winStart)){ out.skippedSteps++; return; }
     out.steps.push({date: hcKstDate_(a), steps: Math.round(c), source: hcOrigin_(s) || 'healthconnect', receivedAt: receivedIso});
   });
   (Array.isArray(d.exercise) ? d.exercise : []).forEach(x => {
@@ -4342,7 +4347,9 @@ function hcHandlePost_(e){
   const lock = LockService.getScriptLock(); let locked = false;
   try{
     locked = lock.tryLock(25000);
-    const r = hcApply_(SpreadsheetApp.getActiveSpreadsheet(), JSON.parse(body), nowIso);
+    const d = JSON.parse(body);
+    const r = hcApply_(SpreadsheetApp.getActiveSpreadsheet(), d, nowIso);
+    r.types = Object.keys(d).filter(key => Array.isArray(d[key]) && d[key].length).join(','); // 실제로 온 데이터 종류(심박이 빠졌는지·안 받기로 한 종류가 오는지 확인용)
     st.last = r; st.lastOkAt = nowIso; st.skippedSteps = (st.skippedSteps || 0) + r.skippedSteps;
   }catch(err){
     st.lastError = String(err).slice(0, 300); st.lastErrorAt = nowIso;
@@ -4416,6 +4423,18 @@ function hcBuildCompare_(ss, from, to, today){
 }
 
 /** ?hcReplay=1 — 원본 파일(최근 14일)을 오래된 순서로 다시 반영. 한 번에 80초까지, 남으면 more:true(앱이 다시 부름). 시트를 비우지 않고 덮어쓰기만. */
+/** 원본 파일 이름(hc-YYYYMMDD-HHmmss-…) → 받은 시각(서울). */
+function hcReplayRec_(nm){
+  const m = /^hc-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(nm);
+  return m ? m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + m[6] + '+09:00' : hcKstIso_(Date.now());
+}
+/** HC_Steps에서 받은 시각(receivedAt)이 sinceMs 이후인 줄만 지운다(다시 계산 처음에만). */
+function hcDropStepsSince_(ss, sinceMs){
+  const t = hcRead_(ss, HC_SHEETS_.steps);
+  const keep = hcStepsKeep_(t.rows, sinceMs);
+  if(keep.length !== t.rows.length) hcWriteAll_(t, HC_SHEETS_.steps, keep);
+}
+function hcStepsKeep_(rows, sinceMs){ return rows.filter(r => { const ms = hcMs_(r.receivedAt); return ms === null || ms < sinceMs; }); }
 function hcReplay_(reset){
   const props = PropertiesService.getScriptProperties();
   const t0 = Date.now();
@@ -4425,11 +4444,14 @@ function hcReplay_(reset){
   while(it.hasNext()){ const f = it.next(); const nm = f.getName(); if(/^hc-.*\.json$/.test(nm) && nm > cursor) files.push(f); }
   files.sort((a, b) => a.getName().localeCompare(b.getName()));
   const ss = SpreadsheetApp.getActiveSpreadsheet(); let done = 0, fail = 0, last = cursor;
+  if(reset && files.length){ // 하루 걸음은 날짜로 덮어쓰기라, 규칙이 바뀌어 '건너뜀'이 된 날은 옛 값이 남는다 → 남아 있는 원본이 만든 줄만 지우고 다시 쌓기(원본이 지워진 옛 날짜는 그대로)
+    const oldest = hcMs_(hcReplayRec_(files[0].getName()));
+    if(oldest !== null) hcDropStepsSince_(ss, oldest - 1000);
+  }
   for(let i = 0; i < files.length; i++){
     if(Date.now() - t0 > 80000) break;
     const f = files[i]; const nm = f.getName();
-    const m = /^hc-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(nm);
-    const rec = m ? m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + m[6] + '+09:00' : hcKstIso_(Date.now());
+    const rec = hcReplayRec_(nm);
     try{ hcApply_(ss, JSON.parse(f.getBlob().getDataAsString('UTF-8')), rec); done++; }catch(err){ fail++; }
     last = nm; props.setProperty('HC_REPLAY_CURSOR', last);
   }
