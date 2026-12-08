@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-08h'; // [2026-12-08h] 걸음 자동 기록 멈춤(HC_WRITE_STEPS_=false): 헬스 커넥트 하루 걸음이 삼성 헬스 화면보다 훨씬 커서 원인 확인 전까지 Steps에 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
+const CODE_VERSION_ = '2026-12-09a'; // [2026-12-09a] 하루 걸음 = 삼성 헬스 '하루 기록'(화면 숫자와 같음): 해상도 '전체'의 원시 기록 중 자정 시작 하루 기록만 쓰고 1분 기록(폰 자체 걸음과 겹침)은 건너뜀, 같은 날은 삼성 헬스 우선. Steps 자동 기록은 계속 멈춤(HC_WRITE_STEPS_=false). 앱 변경 없음(앱 2026-12-08-d와 짝).
+// 이전: const CODE_VERSION_ = '2026-12-08h'; // [2026-12-08h] 걸음 자동 기록 멈춤(HC_WRITE_STEPS_=false): 헬스 커넥트 하루 걸음이 삼성 헬스 화면보다 훨씬 커서 원인 확인 전까지 Steps에 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08g'; // [2026-12-08g] 걸음 자동 기록에서 km 빼기: 헬스 커넥트 거리는 운동 기록 거리만이라 하루 거리가 아님 — 08f가 적은 km(12/7)은 다음 전송 때 지움. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08f'; // [2026-12-08f] 걸음 먼저 전환(정희님 "가"): 워치 하루 걸음·거리(km)를 기존 Steps 시트에 updatedAt과 함께 자동 기록(kcal·floors 유지, 잘린 날 제외). 운동·수면·점수는 4주 비교 그대로. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08e'; // [2026-12-08e] HC_Other 날짜 합계(거리)를 건너뛰지 않고 같은 날 큰 값 유지(첫 전송의 거리 11/15~12/5가 빠졌던 것). 앱 변경 없음(앱 2026-12-08-d와 짝). 기존 시트·점수 변경 없음.
@@ -4051,6 +4052,9 @@ function hcKstMinute_(ms){ const d = new Date(ms + HC_KST_MS_); return d.getUTCH
 function hcNum_(v){ if(v === null || v === undefined || v === '') return null; const n = Number(v); return isFinite(n) ? n : null; }
 function hcR1_(n){ return n === null ? null : Math.round(n * 10) / 10; }
 function hcOrigin_(r){ return (r && r.metadata && r.metadata.data_origin) || ''; }
+const HC_SAMSUNG_ORIGIN_ = 'com.sec.android.app.shealth';
+/** 하루 걸음 출처 순위(2026-12-09): 삼성 헬스 하루 기록 2 > 다른 앱 하루 기록 1 > 헬스 커넥트 하루 합계(겹침 포함) 0 */
+function hcStepsRank_(src){ return src === HC_SAMSUNG_ORIGIN_ ? 2 : (src && src !== 'healthconnect' ? 1 : 0); }
 function hcTypeInfo_(type){
   const t = String(type === undefined || type === null ? '' : type).trim();
   const hit = HC_TYPES_[t];
@@ -4079,7 +4083,9 @@ function hcParseOther_(d, receivedIso, winStart){
   });
   return rows;
 }
-/** 받은 본문 → 시트에 넣을 행들(순수). 하루 걸음은 서울 자정에 시작하는 '하루 합계'만(첫 전송의 잘린 날·시간 단위 설정은 건너뜀). */
+/** 받은 본문 → 시트에 넣을 행들(순수). 하루 걸음은 서울 자정에 시작하는 '하루 합계'만(첫 전송의 잘린 날·시간 단위 설정은 건너뜀).
+ *  2026-12-09: 해상도 '전체'(원시 기록)면 앱이 적은 '하루 기록'(자정 시작·23~24시간)만 쓰고 1분 기록은 건너뜀 — 삼성 헬스는 화면 숫자를 하루 기록 1개로 적고,
+ *  폰 자체 걸음(헬스 커넥트)도 따로 적어서 둘을 더한 헬스 커넥트 합계가 화면보다 큼. 같은 날은 삼성 헬스 하루 기록 > 다른 앱 하루 기록 > 하루 합계(해상도 '일일'). */
 function hcParse_(d, receivedIso){
   const out = {steps: [], workouts: [], sleep: [], vitals: [], hr: {}, deleted: [], skippedSteps: 0, other: []};
   // HC Webhook은 보낸 시각부터 48시간 전까지만 읽는다. 1.9.x는 그 창의 첫날(잘린 날)도 시작을 자정으로 적어 보내므로(실제 2026-12-08 첫 전송: 12/6 21:55~24:00만 센 값),
@@ -4088,8 +4094,13 @@ function hcParse_(d, receivedIso){
   (Array.isArray(d.steps) ? d.steps : []).forEach(s => {
     const a = hcMs_(s.start_time), b = hcMs_(s.end_time), c = hcNum_(s.count);
     if(a === null || c === null) return;
-    if(hcKstMinute_(a) !== 0 || (b !== null && b - a > 86400000 + 60000) || (winStart !== null && a < winStart)){ out.skippedSteps++; return; }
-    out.steps.push({date: hcKstDate_(a), steps: Math.round(c), source: hcOrigin_(s) || 'healthconnect', receivedAt: receivedIso});
+    const origin = hcOrigin_(s);
+    if(origin){ // 원시 기록: 앱의 하루 기록만(그날 전체를 앱이 센 값이라 48시간 창 앞에서 시작해도 잘린 값이 아님)
+      if(hcKstMinute_(a) !== 0 || b === null || b - a < 23 * 3600000 || b - a > 86400000 + 60000){ out.skippedSteps++; return; }
+    } else if(hcKstMinute_(a) !== 0 || (b !== null && b - a > 86400000 + 60000) || (winStart !== null && a < winStart)){ out.skippedSteps++; return; }
+    const row = {date: hcKstDate_(a), steps: Math.round(c), source: origin || 'healthconnect', receivedAt: receivedIso};
+    const i = out.steps.findIndex(r => r.date === row.date);
+    if(i === -1) out.steps.push(row); else if(hcStepsRank_(row.source) >= hcStepsRank_(out.steps[i].source)) out.steps[i] = row;
   });
   (Array.isArray(d.exercise) ? d.exercise : []).forEach(x => {
     const a = hcMs_(x.start_time), b = hcMs_(x.end_time);
@@ -4287,6 +4298,10 @@ function hcKeep_(old, r){ // 새로 받은 행에 비어 있는 계산 칸(구�
   // HC_Other의 날짜 합계(고유번호 없음, hcId = 종류|시각): 같은 날 더 작은 값(잘린 날)이 와도 큰 값 유지(2026-12-08e)
   if(String(r.hcId || '').indexOf('|') !== -1 && r.value !== undefined && hcNum_(old.value) !== null && hcNum_(r.value) !== null && hcNum_(old.value) > hcNum_(r.value)){
     keep.value = old.value; keep.detail = old.detail; keep.end = old.end;
+  }
+  // HC_Steps: 이미 앱 하루 기록(삼성 헬스 등) 값이 있는 날에 순위가 낮은 값(해상도 '일일'의 겹친 합계)이 오면 기존 값 유지(2026-12-09)
+  if(r.steps !== undefined && r.hcId === undefined && old.source !== undefined && hcStepsRank_(String(old.source)) > hcStepsRank_(String(r.source || ''))){
+    keep.steps = old.steps; keep.source = old.source;
   }
   return keep;
 }
