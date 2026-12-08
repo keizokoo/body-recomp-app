@@ -187,6 +187,21 @@ add('워치: 날짜 합계는 큰 값 유지·고유번호 있는 줄은 새 값
 add('워치 걸음 → Steps 레코드', [{ date: '2027-01-06', steps: 12000, updatedAt: 'T', km: null }, { date: '2027-01-07', steps: 9001, updatedAt: 'T' }],
   gas.hcStepsRecords_([{ date: '2027-01-06', steps: '12000' }, { date: '2027-01-07', steps: 9000.6 }, { date: '2027-01-08', steps: '' }],
     [{ date: '2027-01-06', value: 1.2 }, { date: '2027-01-07', value: '3.456' }], [{ date: '2027-01-06', km: 1.2 }, { date: '2027-01-07', km: 8.05 }], 'T'));
+// 2026-12-09 걸음 = 삼성 헬스 하루 기록: 해상도 '전체'(원시 기록). 보낸 시각 01-07 21:55 → 창 시작 01-05 21:55.
+//  01-06: 삼성 헬스 하루 기록 5000(자정~23:59:59.999, 창 앞에서 시작해도 하루 전체 값이라 저장) + 폰 1분 기록 30·0분 기록 30(건너뜀) + '일일' 합계 8000(순위 낮음) → 5000
+//  01-07: 다른 앱 하루 기록 700 → 700 / 건너뜀 = 1분 1 + 0분 1 = 2 (일일 합계 8000은 저장 후보였다가 순위에서 밀린 것이라 건너뜀 수에 안 듦)
+//  이미 삼성 헬스 값이 있는 날에 '일일' 합계가 오면 기존 값 유지, 같은 순위면 새 값
+const hcSh = gas.hcParse_({ timestamp: '2027-01-07T21:55:01+09:00', steps: [
+  { count: 8000, start_time: '2027-01-06T00:00:00+09:00', end_time: '2027-01-07T00:00:00+09:00' },
+  { count: 30, start_time: '2027-01-06T08:38:35+09:00', end_time: '2027-01-06T08:39:35+09:00', metadata: { data_origin: 'fake.phone' } },
+  { count: 30, start_time: '2027-01-06T08:38:35+09:00', end_time: '2027-01-06T08:38:51+09:00', metadata: { data_origin: 'fake.phone' } },
+  { count: 5000, start_time: '2027-01-06T00:00:00+09:00', end_time: '2027-01-06T23:59:59.999+09:00', metadata: { data_origin: 'com.sec.android.app.shealth' } },
+  { count: 700, start_time: '2027-01-07T00:00:00+09:00', end_time: '2027-01-07T23:59:59.999+09:00', metadata: { data_origin: 'fake.app' } }] }, '2027-01-07T21:55:03+09:00');
+add('워치 걸음: 삼성 헬스 하루 기록 우선·1분 기록 건너뜀', [[['2027-01-06', 5000, 'com.sec.android.app.shealth'], ['2027-01-07', 700, 'fake.app']], 2],
+  [hcSh.steps.map(r => [r.date, r.steps, r.source]), hcSh.skippedSteps]);
+add('워치 걸음: 삼성 헬스 값 있는 날은 일일 합계로 안 덮음', [{ steps: 5000, source: 'com.sec.android.app.shealth' }, {}],
+  [gas.hcKeep_({ steps: 5000, source: 'com.sec.android.app.shealth' }, { date: '2027-01-06', steps: 8000, source: 'healthconnect' }),
+   gas.hcKeep_({ steps: 5000, source: 'com.sec.android.app.shealth' }, { date: '2027-01-06', steps: 5200, source: 'com.sec.android.app.shealth' })]);
 
 // ⑤ 식단 '내 음식' 빠른 추가(2026-12-05-e) — 가짜 예시. 손계산:
 //  빈 날: 달걀 1(150/12/1) + 쉐이크 ½(350/28/29 → 175/14/14.5) + 즐겨찾기 바나나(100/1/25) = 425kcal·27g·40.5g, 구성 3줄
