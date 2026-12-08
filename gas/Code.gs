@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-08c'; // [2026-12-08c] 운동 평균·최고 심박을 1분 심박으로 채움(헬스 커넥트 운동 기록엔 심박이 안 옴), HC_HR에 분 최고 추가. 앱 변경 없음(앱 2026-12-08-c와 짝). 기존 Steps·Workouts·점수 변경 없음.
+const CODE_VERSION_ = '2026-12-08d'; // [2026-12-08d] 정희님 "주는 데이터 저장 같이": 총 칼로리·체중·체지방·기초대사·산소 포화도·거리 등 정리하지 않던 종류를 새 탭 HC_Other에 저장(앞으로 켜는 종류도 자동, 저장만 — 비교·점수엔 안 씀). 앱 2026-12-08-d 짝. 기존 Steps·Workouts·InBody·점수 변경 없음.
+// 이전: const CODE_VERSION_ = '2026-12-08c'; // [2026-12-08c] 운동 평균·최고 심박을 1분 심박으로 채움(헬스 커넥트 운동 기록엔 심박이 안 옴), HC_HR에 분 최고 추가. 앱 변경 없음(앱 2026-12-08-c와 짝). 기존 Steps·Workouts·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-08b'; // [2026-12-08b] 첫 수신 검토 반영(앱 2026-12-08-c 짝): 운동 번호 0 = 삼성 '기구 운동'(근력)으로, 하루 걸음은 48시간 읽기 창 앞에서 잘린 첫날을 건너뜀. 기존 Steps·Workouts·점수 변경 없음. 전송마다 온 데이터 종류를 HC_STAT last.types에 남김(앱 카드 표시).
 // 이전: const CODE_VERSION_ = '2026-12-08a'; // [2026-12-08a] 워치 자동 수신 4주 비교 기록(앱 2026-12-08-a 짝): ?hc=1 전송을 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR·HC_Compare)에만 기록, 원본 Drive 14일 보관. 기존 Steps·Workouts·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-05c'; // [2026-12-05c] 인박스 처리 실패 알림 정리(앱 2026-12-05-g 짝): 실패 파일은 파일마다 1번만(이유 포함, 매분 반복 안 함), 10분 넘게 남은 파일 1번 알림, 채팅 업로드 필수 칸(날짜 등) 검사. 점수·시트 구조 변경 없음.
@@ -4000,9 +4001,19 @@ const HC_SHEETS_ = {
   workouts: {name:'HC_Workouts', key:'hcId', cols:['date','hcType','name','start','end','durationMin','distanceKm','steps','avgHR','maxHR','hrZoneMin','adoptedKcal','hcId','receivedAt','kind','kcalBasis','source']},
   sleep:    {name:'Sleep',       key:'hcId', cols:['date','sleepMin','lightMin','deepMin','remMin','awakeMin','stages','minHR','start','end','hcId','source','receivedAt']},
   vitals:   {name:'Vitals',      key:'date', cols:['date','vo2max','source','receivedAt']},
-  hr:       {name:'HC_HR',       key:'date', cols:['date','minutes','updatedAt']}, // minutes = {"분(0~1439)":[평균,최저]} 서울 시각 기준, 35일 보관
+  hr:       {name:'HC_HR',       key:'date', cols:['date','minutes','updatedAt']},
+  other:    {name:'HC_Other',    key:'hcId', cols:['date','type','name','time','end','value','unit','detail','hcId','source','receivedAt']}, // 2026-12-08d: 위에서 정리하지 않는 종류 전부(총 칼로리·체중·체지방·기초대사·산소 포화도·거리, 앞으로 새로 켜는 종류도) — 저장만, 비교·점수엔 안 씀 // minutes = {"분(0~1439)":[평균,최저]} 서울 시각 기준, 35일 보관
 };
-const HC_TEXT_COLS_ = ['date','start','end','receivedAt','updatedAt','hcId','hcType','source'];
+const HC_TEXT_COLS_ = ['date','start','end','receivedAt','updatedAt','hcId','hcType','source','time','type'];
+const HC_HANDLED_KEYS_ = ['steps','exercise','sleep','heart_rate','vo2_max','deleted'];
+// 종류 → [이름, 단위, 값 칸, 바꾸기]. 표에 없는 종류도 저장(이름 = 종류, 값 = 처음 나오는 숫자 칸).
+const HC_OTHER_INFO_ = {
+  total_calories: ['총 칼로리', 'kcal', 'calories'], active_calories: ['활동 칼로리', 'kcal', 'calories'],
+  weight: ['체중', 'kg', 'kilograms'], body_fat: ['체지방률', '%', 'percentage'], lean_body_mass: ['제지방량', 'kg', 'kilograms'],
+  basal_metabolic_rate: ['기초대사', 'kcal/일', 'watts', w => w * 86400 / 4184], // 헬스 커넥트는 와트로 줌 → 하루 kcal
+  oxygen_saturation: ['산소 포화도', '%', 'percentage'], distance: ['거리', 'km', 'meters', m => m / 1000],
+  resting_heart_rate: ['안정 심박', 'bpm', 'bpm'], respiratory_rate: ['호흡수', '회/분', 'rate'], height: ['키', 'm', 'meters']
+};
 const HC_RAW_FOLDER_NAME_ = '바디리컴포지션 워치 원본';
 const HC_RAW_KEEP_DAYS_ = 14, HC_HR_KEEP_DAYS_ = 35, HC_COMPARE_WEEKS_ = 4;
 // 심박 구간(삼성 헬스 화면 표시값, 2026-12-06 골프 기록 메모 — 최대심박 설정의 60·70·80·90%로 보임). 설정이 바뀌면 이 4개만 고친다.
@@ -4041,9 +4052,32 @@ function hcTypeInfo_(type){
   const hit = HC_TYPES_[t];
   return hit ? {name: hit[0], kind: hit[1]} : {name: '운동(번호 ' + (t || '?') + ')', kind: 'etc'};
 }
+/** 정리하지 않는 종류를 HC_Other 줄로(순수). 고유번호 없는 날짜 합계(거리 등)는 48시간 창 앞의 잘린 첫날을 건너뜀(걸음과 같은 이유). */
+function hcParseOther_(d, receivedIso, winStart){
+  const rows = [];
+  Object.keys(d || {}).forEach(type => {
+    if(HC_HANDLED_KEYS_.indexOf(type) !== -1 || !Array.isArray(d[type])) return;
+    const info = HC_OTHER_INFO_[type] || [type, '', null];
+    d[type].forEach(r => {
+      if(!r || typeof r !== 'object') return;
+      const a = hcMs_(r.time !== undefined ? r.time : r.start_time); if(a === null) return;
+      const b = r.end_time !== undefined ? hcMs_(r.end_time) : null;
+      const id = r.metadata && r.metadata.id;
+      if(!id && winStart !== null && a < winStart) return;
+      const nums = {}; Object.keys(r).forEach(k => { if(k !== 'metadata' && typeof r[k] === 'number') nums[k] = r[k]; });
+      const field = (info[2] && nums[info[2]] !== undefined) ? info[2] : Object.keys(nums)[0];
+      if(field === undefined) return;
+      const raw = nums[field], v = info[3] ? info[3](raw) : raw;
+      rows.push({date: hcKstDate_(a), type: type, name: info[0], time: hcKstIso_(a), end: b === null ? '' : hcKstIso_(b),
+        value: Math.round(v * 100) / 100, unit: info[3] ? info[1] : (info[2] === field ? info[1] : field), detail: JSON.stringify(nums),
+        hcId: id ? String(id) : type + '|' + hcKstIso_(a), source: hcOrigin_(r), receivedAt: receivedIso});
+    });
+  });
+  return rows;
+}
 /** 받은 본문 → 시트에 넣을 행들(순수). 하루 걸음은 서울 자정에 시작하는 '하루 합계'만(첫 전송의 잘린 날·시간 단위 설정은 건너뜀). */
 function hcParse_(d, receivedIso){
-  const out = {steps: [], workouts: [], sleep: [], vitals: [], hr: {}, deleted: [], skippedSteps: 0};
+  const out = {steps: [], workouts: [], sleep: [], vitals: [], hr: {}, deleted: [], skippedSteps: 0, other: []};
   // HC Webhook은 보낸 시각부터 48시간 전까지만 읽는다. 1.9.x는 그 창의 첫날(잘린 날)도 시작을 자정으로 적어 보내므로(실제 2026-12-08 첫 전송: 12/6 21:55~24:00만 센 값),
   // 하루의 시작이 '보낸 시각 − 48시간'보다 앞이면 잘린 날로 보고 건너뛴다.
   const sentMs = hcMs_(d.timestamp), winStart = sentMs === null ? null : sentMs - HC_LOOKBACK_MS_ - 60000;
@@ -4088,6 +4122,7 @@ function hcParse_(d, receivedIso){
   });
   Object.keys(acc).forEach(dt => { const o = {}; Object.keys(acc[dt]).forEach(m => { const c = acc[dt][m]; o[m] = [Math.round(c[0] / c[1]), Math.round(c[2]), Math.round(c[3])]; }); out.hr[dt] = o; });
   (Array.isArray(d.deleted) ? d.deleted : []).forEach(x => { if(x && x.id) out.deleted.push({type: String(x.type || ''), id: String(x.id)}); });
+  out.other = hcParseOther_(d, receivedIso, winStart);
   return out;
 }
 /** 수면 단계(헬스 커넥트 번호: 1 깸·2 수면(구분 없음)·3 침대 밖·4 얕은·5 깊은·6 렘·7 누워서 깸·0 모름; 이름으로 와도 처리) → 분 */
@@ -4298,6 +4333,7 @@ function hcApply_(ss, d, receivedIso){
   hcUpsert_(ss, HC_SHEETS_.vitals, p.vitals);
   hcUpsert_(ss, HC_SHEETS_.workouts, p.workouts, delW);
   hcUpsert_(ss, HC_SHEETS_.sleep, p.sleep, delS);
+  hcUpsert_(ss, HC_SHEETS_.other, p.other, p.deleted.filter(x => x.type !== 'exercise' && x.type !== 'sleep').map(x => x.id));
   const hrN = hcMergeHr_(ss, p.hr);
   const touched = {}; Object.keys(p.hr).forEach(x => { touched[x] = 1; }); p.workouts.concat(p.sleep).forEach(r => { touched[r.date] = 1; });
   if(Object.keys(touched).length) hcFill_(ss, Object.keys(touched));
@@ -4305,7 +4341,7 @@ function hcApply_(ss, d, receivedIso){
     const props = PropertiesService.getScriptProperties();
     if(!props.getProperty('HC_COMPARE_START')) props.setProperty('HC_COMPARE_START', hcKstDate_(Date.now()));
   }
-  return {steps: p.steps.length, exercise: p.workouts.length, sleep: p.sleep.length, vo2: p.vitals.length, hrMin: hrN, deleted: p.deleted.length, skippedSteps: p.skippedSteps};
+  return {steps: p.steps.length, exercise: p.workouts.length, sleep: p.sleep.length, vo2: p.vitals.length, hrMin: hrN, deleted: p.deleted.length, skippedSteps: p.skippedSteps, other: p.other.length};
 }
 /** 해당 날짜(와 전날)의 운동·수면에 심박 구간·칼로리·수면 최저심박을 채운다(심박이 늦게 와도 하루 1번 정리 때 다시 채움). */
 function hcFill_(ss, dates){
