@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-08d'; // [2026-12-08d] 정희님 "주는 데이터 저장 같이": 총 칼로리·체중·체지방·기초대사·산소 포화도·거리 등 정리하지 않던 종류를 새 탭 HC_Other에 저장(앞으로 켜는 종류도 자동, 저장만 — 비교·점수엔 안 씀). 앱 2026-12-08-d 짝. 기존 Steps·Workouts·InBody·점수 변경 없음.
+const CODE_VERSION_ = '2026-12-08e'; // [2026-12-08e] HC_Other 날짜 합계(거리)를 건너뛰지 않고 같은 날 큰 값 유지(첫 전송의 거리 11/15~12/5가 빠졌던 것). 앱 변경 없음(앱 2026-12-08-d와 짝). 기존 시트·점수 변경 없음.
+// 이전: const CODE_VERSION_ = '2026-12-08d'; // [2026-12-08d] 정희님 "주는 데이터 저장 같이": 총 칼로리·체중·체지방·기초대사·산소 포화도·거리 등 정리하지 않던 종류를 새 탭 HC_Other에 저장(앞으로 켜는 종류도 자동, 저장만 — 비교·점수엔 안 씀). 앱 2026-12-08-d 짝. 기존 Steps·Workouts·InBody·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-08c'; // [2026-12-08c] 운동 평균·최고 심박을 1분 심박으로 채움(헬스 커넥트 운동 기록엔 심박이 안 옴), HC_HR에 분 최고 추가. 앱 변경 없음(앱 2026-12-08-c와 짝). 기존 Steps·Workouts·점수 변경 없음.
 // 이전: const CODE_VERSION_ = '2026-12-08b'; // [2026-12-08b] 첫 수신 검토 반영(앱 2026-12-08-c 짝): 운동 번호 0 = 삼성 '기구 운동'(근력)으로, 하루 걸음은 48시간 읽기 창 앞에서 잘린 첫날을 건너뜀. 기존 Steps·Workouts·점수 변경 없음. 전송마다 온 데이터 종류를 HC_STAT last.types에 남김(앱 카드 표시).
 // 이전: const CODE_VERSION_ = '2026-12-08a'; // [2026-12-08a] 워치 자동 수신 4주 비교 기록(앱 2026-12-08-a 짝): ?hc=1 전송을 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR·HC_Compare)에만 기록, 원본 Drive 14일 보관. 기존 Steps·Workouts·점수 변경 없음.
@@ -4052,7 +4053,8 @@ function hcTypeInfo_(type){
   const hit = HC_TYPES_[t];
   return hit ? {name: hit[0], kind: hit[1]} : {name: '운동(번호 ' + (t || '?') + ')', kind: 'etc'};
 }
-/** 정리하지 않는 종류를 HC_Other 줄로(순수). 고유번호 없는 날짜 합계(거리 등)는 48시간 창 앞의 잘린 첫날을 건너뜀(걸음과 같은 이유). */
+/** 정리하지 않는 종류를 HC_Other 줄로(순수). 고유번호 없는 날짜 합계(거리 등)는 걸음과 달리 읽기 창이 48시간보다 길게 오기도 해서(12/8 첫 전송: 거리 11/15부터)
+ *  건너뛰지 않고, 같은 날 값은 더 큰 쪽을 남긴다(hcKeep_ — 잘린 날 합계는 늘 하루 전체보다 작음). winStart는 예전 호출 호환용으로만 받음. */
 function hcParseOther_(d, receivedIso, winStart){
   const rows = [];
   Object.keys(d || {}).forEach(type => {
@@ -4063,7 +4065,6 @@ function hcParseOther_(d, receivedIso, winStart){
       const a = hcMs_(r.time !== undefined ? r.time : r.start_time); if(a === null) return;
       const b = r.end_time !== undefined ? hcMs_(r.end_time) : null;
       const id = r.metadata && r.metadata.id;
-      if(!id && winStart !== null && a < winStart) return;
       const nums = {}; Object.keys(r).forEach(k => { if(k !== 'metadata' && typeof r[k] === 'number') nums[k] = r[k]; });
       const field = (info[2] && nums[info[2]] !== undefined) ? info[2] : Object.keys(nums)[0];
       if(field === undefined) return;
@@ -4280,6 +4281,10 @@ function hcUpsert_(ss, def, incoming, removeIds){
 function hcKeep_(old, r){ // 새로 받은 행에 비어 있는 계산 칸(구간·칼로리·최저심박)은 이미 계산된 값 유지
   const keep = {};
   ['hrZoneMin', 'adoptedKcal', 'kcalBasis', 'minHR'].forEach(c => { if((r[c] === null || r[c] === undefined || r[c] === '') && old[c] !== '' && old[c] !== undefined) keep[c] = old[c]; });
+  // HC_Other의 날짜 합계(고유번호 없음, hcId = 종류|시각): 같은 날 더 작은 값(잘린 날)이 와도 큰 값 유지(2026-12-08e)
+  if(String(r.hcId || '').indexOf('|') !== -1 && r.value !== undefined && hcNum_(old.value) !== null && hcNum_(r.value) !== null && hcNum_(old.value) > hcNum_(r.value)){
+    keep.value = old.value; keep.detail = old.detail; keep.end = old.end;
+  }
   return keep;
 }
 function hcMergeHr_(ss, hrByDate){
