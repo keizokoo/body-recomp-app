@@ -4,6 +4,7 @@
  * 지키는 것: ① 서버 computeWeeklyScore_ 주간 점수 ② 홈트 운동일·단계(2026-11-30 규칙) 서버·앱 일치
  *            ④ 인바디 입력창 저장 규칙(유형·추가 항목, 2026-12-05-f — 캡처 읽기 검사는 2026-12-05-g 기능 삭제로 뺌)
  *            ⑤ 식단 '내 음식' 빠른 추가: 구성 항목 더하기·하루 합계 다시 계산·빼기(2026-12-05-e)
+ *            ⑥ 워치 자동 수신(2026-12-08a): 받은 본문 정리·심박 구간·수면 단계·운동 칼로리(calc.py exercise_kcal과 같은 값)·비교표
  *            ③ 같은 주에 대해 앱(flexWeekStats_)과 서버의 근력·인정 유산소 횟수 일치(반복되던 "앱·서버 점수 다름" 재발 방지)
  */
 import { loadGas, withApp, same, report } from './golden-lib.mjs';
@@ -115,6 +116,48 @@ const ibSave = await withApp('index.html', page => page.evaluate(() => {
   return [ibFormExtrasToRec_({ bodyType: 'I', bmi: '' }, {}, old), ibFormExtrasToRec_({}, {}, old)].map(x => [x.bodyType, x.bmi, x.balance && x.balance.upper]);
 }));
 add('인바디 저장: 유형 바꾸기·빈 칸 null·없는 키는 유지', [['I', null, '균형'], ['C', 26.1, '균형']], ibSave);
+
+// ⑥ 워치 자동 수신(2026-12-08a) — 가짜 예시 본문. 손계산:
+//  걸음: 서울 자정 시작 하루 합계 8000만 저장, 오후 1시 시작(첫 전송의 잘린 날) 1건은 건너뜀
+//  걷기 08:00~08:10, 1분 심박 100·104 | 105·110·121 | 122·130·139 | 140 | 160 → 105미만 2·체중조절 3·유산소 3·무산소 1·최대 1
+//  수면 06:30에 끝, 7.5시간: 얕은 200·깊은 100·렘 100·깸 50분 → 잔 시간 400분, 시작 전날 23:00, 수면 중 03:00 최저 52
+//  칼로리(calc.py exercise_kcal로 같은 입력을 돌린 값): 걷기 70kg×MET3.8×1h=266 vs 이력 5.0×60=300 → 266 / 근력 70×6.0×0.75h=315 / 근거 없음 null / 이력 3.1×90=279 < MET 399 → 279
+//  비교표: 걸음 7600 vs 8000 → +400·+5.3%, 운동 걷기 짝(시간 −2분·거리 −0.05km·심박 +2), PT 하체 '기존만', 근력 운동 '하루 뒤' 'HC만', 경과 2일 → 0.3주
+const hcHr = [100, 104, 105, 110, 121, 122, 130, 139, 140, 160].map((b, i) => ({ time: `2027-01-05T08:0${i}:00+09:00`, avg: b, min: b - 2, max: b + 2, bpm: b }))
+  .concat([{ time: '2027-01-05T03:00:00+09:00', avg: 55, min: 52, max: 58, bpm: 55 }]);
+const hcBody = {
+  steps: [{ count: 8000, start_time: '2027-01-05T00:00:00+09:00', end_time: '2027-01-06T00:00:00+09:00', metadata: { data_origin: 'fake.app' } },
+          { count: 500, start_time: '2027-01-04T13:00:00+09:00', end_time: '2027-01-05T00:00:00+09:00' }],
+  exercise: [{ type: '79', start_time: '2027-01-05T08:00:00+09:00', end_time: '2027-01-05T08:10:00+09:00', duration_seconds: 600, distance_meters: 850,
+               avg_heart_rate_bpm: 110, max_heart_rate_bpm: 125, metadata: { id: 'ex1', data_origin: 'fake.app' } }],
+  heart_rate: hcHr,
+  sleep: [{ session_end_time: '2027-01-05T06:30:00+09:00', duration_seconds: 27000, metadata: { id: 'sl1' },
+            stages: [['4', 12000], ['5', 6000], ['6', 6000], ['1', 3000]].map(([stage, duration_seconds]) => ({ stage, duration_seconds })) }],
+  deleted: [{ type: 'exercise', id: 'old1' }],
+};
+const hp = gas.hcParse_(hcBody, '2027-01-05T09:00:00+09:00');
+add('워치: 하루 걸음만 저장·잘린 날 건너뜀', [[['2027-01-05', 8000, 'fake.app']], 1], [hp.steps.map(r => [r.date, r.steps, r.source]), hp.skippedSteps]);
+const hw = hp.workouts[0];
+add('워치: 운동 행', ['2027-01-05', '걷기', 'cardio', 10, 0.85, 110, 'ex1', '2027-01-05T08:00:00+09:00'], [hw.date, hw.name, hw.kind, hw.durationMin, hw.distanceKm, hw.avgHR, hw.hcId, hw.start]);
+const hz = gas.hcZones_(hp.hr, Date.parse(hw.start), Date.parse(hw.end));
+add('워치: 심박 구간(분)', [2, 3, 3, 1, 1, 0], ['105미만', '체중조절', '유산소', '무산소', '최대', '심박없음'].map(k => hz[k]));
+const hs = hp.sleep[0];
+add('워치: 수면 단계·최저심박', ['2027-01-05', 400, 200, 100, 100, 50, '2027-01-04T23:00:00+09:00', 52],
+  [hs.date, hs.sleepMin, hs.lightMin, hs.deepMin, hs.remMin, hs.awakeMin, hs.start, gas.hcMinHr_(hp.hr, Date.parse(hs.start), Date.parse(hs.end))]);
+add('워치: 지운 기록 목록', [{ type: 'exercise', id: 'old1' }], hp.deleted);
+add('워치: 운동 칼로리 = calc.py', [266, 315, null, 279], [
+  gas.hcKcal_({ weightKg: 70, minutes: 60, met: gas.hcWalkMet_(5), histPerMin: [4.0, 5.0] }).kcal,
+  gas.hcKcal_({ weightKg: 70, minutes: 45, met: [3.5, 6.0] }).kcal,
+  gas.hcKcal_({ weightKg: 70, minutes: 30, met: null }).kcal,
+  gas.hcKcal_({ weightKg: 70, minutes: 90, met: gas.hcWalkMet_(null), histPerMin: [2.5, 3.1] }).kcal]);
+add('워치: 걷기 MET(속도 모름·시속 5km·6.5km)', [[2.8, 3.8], [3.8, 3.8], null], [gas.hcWalkMet_(null), gas.hcWalkMet_(5), gas.hcWalkMet_(6.5)]);
+const hcmp = gas.hcCompare_({ '2027-01-05': 7600 }, { '2027-01-05': 8000 },
+  [{ date: '2027-01-05', name: '걷기', kind: 'cardio', durationMin: 12, distanceKm: 0.9, avgHR: 108 }, { date: '2027-01-05', name: 'PT 하체', kind: 'strength', durationMin: 50 }],
+  [{ date: '2027-01-05', name: '걷기', kind: 'cardio', durationMin: 10, distanceKm: 0.85, avgHR: 110 }, { date: '2027-01-06', name: '근력 운동', kind: 'strength', durationMin: 40 }],
+  '2027-01-05', '2027-01-06', '2027-01-07');
+add('워치 비교표: 걸음', [['2027-01-05', 7600, 8000, 400, 5.3], ['2027-01-06', '기존 미기록', 'HC 미수신', '', '']], hcmp.steps);
+add('워치 비교표: 운동 짝', [['2027-01-05', '걷기', '걷기', -2, -0.05, 2, ''], ['2027-01-05', 'PT 하체', '', '', '', '', '기존만'], ['2027-01-06', '', '근력 운동', '', '', '', 'HC만']], hcmp.workouts);
+add('워치 비교표: 요약', [0.3, 1, 5.3, 5.3, 1, 1, 1, -2, -0.05, 2], hcmp.summary.slice(1).map(r => r[1]));
 
 // ⑤ 식단 '내 음식' 빠른 추가(2026-12-05-e) — 가짜 예시. 손계산:
 //  빈 날: 달걀 1(150/12/1) + 쉐이크 ½(350/28/29 → 175/14/14.5) + 즐겨찾기 바나나(100/1/25) = 425kcal·27g·40.5g, 구성 3줄

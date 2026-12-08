@@ -610,7 +610,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-05-g (인바디 캡처 읽기 삭제 — 인바디는 Claude 채팅으로 기록, 대시보드 버튼은 "＋ 인바디 입력"(수기 입력창). 식단 입력창의 "🍽 내 음식에서 더하기" 숨김(데이터·구성 항목 그대로). 짝: Code.gs 2026-12-05c(인박스 처리 실패 알림 정리). 점수·시트 구조 변경 없음)';
+const APP_BUILD_VERSION = '2026-12-08-a (워치 자동 수신 4주 비교 — 설정 탭 "⌚ 워치 자동 수신(비교 중)" 카드: 마지막 수신·오늘 받은 걸음·운동·받는 주소 복사·N/4주. 짝: Code.gs 2026-12-08a(새 탭에만 기록, 기존 기록·점수 변경 없음))';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1927,6 +1927,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-08-a','워치 자동 수신 — 4주 비교 기록(정희님 2026-12-08 결정). 헬스 커넥트 → HC Webhook이 15분마다 보내는 걸음·운동·수면·최대 산소 소비량·심박을 서버가 새 탭(HC_Steps·HC_Workouts·Sleep·Vitals·HC_HR)에만 저장하고, 하루 1번 HC_Compare에 채팅 기록과 비교표(걸음 차이%·운동 짝)를 만듦. 받은 원본은 Drive에 14일 보관(규칙이 틀리면 "원본으로 다시 계산"). 설정 탭에 "⌚ 워치 자동 수신(비교 중)" 카드(마지막 수신·오늘 걸음·운동 건수·받는 주소 복사·N/4주). 기존 Steps·Workouts·점수·운동 목록은 그대로. Code.gs 2026-12-08a와 짝.'],
   ['2026-12-05-g','정희님 결정(식단·근력·인바디는 Claude 채팅으로 기록) 반영 — ① 인바디 앱 캡처 읽기(사진 글자 읽기·검산·되돌리기 줄) 삭제, 대시보드 버튼은 "＋ 인바디 입력"으로 수기 입력창을 엶(유형 I·C·D 버튼·추가 항목은 그대로) ② 식단 입력창의 "🍽 내 음식에서 더하기" 숨김(이미 넣은 구성 항목·즐겨찾기는 그대로) ③ 서버(Code.gs 2026-12-05c): 채팅 업로드 파일 처리 실패 알림을 파일마다 1번만(이유 포함, 예전엔 1분마다 반복), 10분 넘게 남은 파일 1번 알림, 반영 전 필수 칸(날짜·운동 이름·체중 등) 확인. sw v24.'],
   ['2026-12-05-f','인바디 입력창 보완 — 유형(I·C·D자) 버튼으로 직접 넣고 고칠 수 있게(예전엔 기존 유형이 새 값을 덮어써 못 바꿨음), "추가 항목 ▾"에 인바디 점수·BMI·복부지방률·내장지방 레벨·다리근육 레벨·근육량·체형좌표·신체균형 3칸. 캡처 읽기가 긴 캡처를 끝까지 나눠 읽고 새 항목도 검산(근육량=제지방−2~5kg, BMI는 직전 측정 키 기준). 빈 칸은 0이 아니라 빈칸으로 저장. 인바디 표 "▸ 상세"에서 새 항목 보기. 서버 Code.gs 2026-12-05b(시트 InBody에 8칸).'],
   ['2026-12-05-e','기록 빠르게 넣기 B — 식단 입력창에 "🍽 내 음식에서 더하기": 즐겨찾기 + 지금까지 식단 구성 항목에서 이름별 최근 값(많이 먹은 순, 검색), 양(½·1·1½·2·3) 고르면 그 날 구성 항목에 한 줄 더하고 하루 합계는 구성 항목 합계로 다시 계산(구성 없이 합계만 있던 날은 "이전 입력 합계" 한 줄로 먼저 보존, 원래 합계가 구성과 달랐던 날은 차이를 지키려고 더하기만). 그 날 구성 목록에서 ✕로 빼기, 목록에 없는 음식은 [Claude에게 묻기] 질문 글 복사. 즐겨찾기 버튼도 구성 항목에 남게 바꿈(합계만 더해 채팅 업로드와 섞이면 사라질 수 있었음), 입력창이 열린 채 더하면 칸도 새 합계로(옛 합계로 덮어쓰던 숨은 문제). 점수·시트·서버 변경 없음.'],
@@ -6463,6 +6464,14 @@ function renderSettings(){
             </table>
           </div>${inboxRunHtml_(triggerStatusUi.inboxRun)}` : `<p class="p-dim" style="font-size:12px;">아직 확인 전이에요 — "전체 상태 점검"을 눌러보세요.</p>`}
       </div>
+      <div id="hcCard" style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-soft);">
+        <div style="font-size:13.5px; font-weight:600; color:var(--text); margin-bottom:4px;">⌚ 워치 자동 수신(비교 중)</div>
+        <p class="p-dim">휴대폰 앱 HC Webhook이 15분마다 보내는 걸음·운동·수면·심박을 시트의 새 탭(HC_로 시작하는 탭·Sleep·Vitals)에만 모아, 4주 동안 채팅 기록과 나란히 비교해요. 점수·운동 목록에는 들어가지 않아요.</p>
+        <div class="btn-row" style="margin:8px 0;">
+          <button class="btn btn-sm" onclick="loadHcStatus()" ${hcUi.loading?'disabled':''}>${hcUi.loading?'불러오는 중...':'상태 보기'}</button>
+        </div>
+        ${hcStatusHtml_()}
+      </div>
       <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-soft);">
         <div style="font-size:13.5px; font-weight:600; color:var(--text); margin-bottom:4px;">🔄 하루 점수 다시 계산</div>
         <p class="p-dim">점수 기준을 바꿨거나 크레아틴이 메모에만 적혀 있을 때 한 번 눌러주세요. 식단 메모의 "크레아틴"을 칸에 채우고, 10/3부터 오늘까지 점수를 새 기준으로 다시 계산해요. 여러 번 눌러도 안전해요.</p>
@@ -6939,6 +6948,84 @@ let syncTimerHandle = null;
 let triggerStatusUi = {checking:false, triggers:null, error:null};
 // 2026-10-05-d: 설정탭 "점수 다시 계산" 버튼 상태
 let scoreRecalcUi = {running:false, msg:null, error:null};
+// [2026-12-08-a] 워치 자동 수신(4주 비교) 설정 카드 — 서버 ?hcStatus=1(읽기 전용, 비밀키가 없으면 서버가 만듦). 점수·기록 화면에는 아무것도 더하지 않는다.
+let hcUi = {loading:false, data:null, error:null, replay:null};
+function hcAgo_(iso){
+  const t = Date.parse(iso || ''); if(!t) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.round(m / 60) + '시간 전' : Math.round(m / 1440) + '일 전';
+}
+function hcReceiveUrl_(){
+  const url = (localStorage.getItem(LS_KEYS.cloudurl)||'').trim();
+  const d = hcUi.data; if(!url || !d || !d.key) return '';
+  return url + (url.includes('?')?'&':'?') + 'hc=1&k=' + d.key;
+}
+function hcStatusHtml_(){
+  if(hcUi.error) return `<div class="msg-error" style="margin-bottom:8px;">불러오기 실패: ${esc(hcUi.error)}</div>`;
+  const d = hcUi.data;
+  if(!d) return `<p class="p-dim" style="font-size:12px;">"상태 보기"를 누르면 마지막 수신 시각과 받는 주소가 나와요.</p>`;
+  const st = d.stat || {};
+  const errNew = st.lastErrorAt && (!st.lastOkAt || st.lastErrorAt > st.lastOkAt);
+  const weeks = d.start ? `${esc(d.start)}부터 · ${d.weeks != null ? d.weeks : 0}/${d.compareWeeks || 4}주` : '첫 수신 날부터 시작';
+  const u = hcReceiveUrl_();
+  return `<div class="p-dim" style="font-size:12.5px; line-height:1.8;">
+      마지막 수신: <b>${st.lastRecv ? esc(st.lastRecv.slice(5,16).replace('T',' ')) + ' (' + esc(hcAgo_(st.lastRecv)) + ')' : '아직 없음'}</b><br>
+      오늘 받은 것: 걸음 <b>${d.todaySteps != null ? Number(d.todaySteps).toLocaleString() : '–'}</b> · 운동 <b>${d.todayWorkouts || 0}</b>건 · 전송 ${st.d === d.today ? (st.n || 0) : 0}번<br>
+      비교 기간: ${weeks}${d.compareAt ? ' · 비교표 갱신 ' + esc(d.compareAt) : ''}
+      ${st.rejected ? `<br>비밀키가 틀린 전송: ${st.rejected}번(마지막 ${esc(hcAgo_(st.rejectedAt))}) — 주소를 다시 복사해 붙여넣어 주세요` : ''}
+      ${errNew ? `<br><span class="warn-text">⚠️ 받은 내용 정리 중 오류(원본은 저장됨): ${esc(String(st.lastError || '').slice(0,120))}</span>` : ''}
+    </div>
+    ${u ? `<div style="margin-top:8px;">
+      <div style="font-size:12px; color:var(--text-dim); margin-bottom:4px;">HC Webhook에 넣을 받는 주소(비밀키 포함 — 다른 사람에게 보내지 마세요)</div>
+      <input readonly value="${esc(u)}" onclick="this.select()" style="width:100%; font-size:12px;">
+      <div class="btn-row" style="margin:8px 0; flex-wrap:wrap; gap:8px;">
+        <button class="btn btn-sm" onclick="copyHcUrl()">주소 복사</button>
+        <button class="btn btn-sm" onclick="runHcReplay()" ${hcUi.replay && hcUi.replay.running ? 'disabled' : ''}>${hcUi.replay && hcUi.replay.running ? '다시 계산 중...' : '원본으로 다시 계산'}</button>
+      </div>
+      ${hcUi.replay && hcUi.replay.msg ? `<div class="p-dim" style="font-size:12px;">${esc(hcUi.replay.msg)}</div>` : ''}
+      <p class="p-dim" style="font-size:11.5px;">"원본으로 다시 계산"은 Claude가 정리 규칙을 고친 뒤 안내할 때만 눌러 주세요(최근 14일 원본으로 새 탭을 다시 채움, 여러 번 눌러도 안전).</p>
+    </div>` : ''}`;
+}
+async function loadHcStatus(){
+  const url = (localStorage.getItem(LS_KEYS.cloudurl)||'').trim();
+  if(!url){ alert('먼저 설정 탭에서 시트 연결 주소를 저장해주세요.'); return; }
+  hcUi = Object.assign({}, hcUi, {loading:true, error:null}); render();
+  try{
+    const res = await fetchWithTimeout(url + (url.includes('?')?'&':'?') + 'hcStatus=1&ts=' + Date.now(), {}, SYNC_TIMEOUT_MS);
+    const data = await res.json();
+    if(!data.ok) throw new Error(data.error || '알 수 없는 오류');
+    hcUi = Object.assign({}, hcUi, {loading:false, data:data, error:null});
+  }catch(e){
+    hcUi = Object.assign({}, hcUi, {loading:false, error:(e && e.message ? e.message : String(e))});
+  }
+  render();
+}
+async function copyHcUrl(){
+  const u = hcReceiveUrl_(); if(!u) return;
+  try{ await navigator.clipboard.writeText(u); alert('받는 주소를 복사했어요. HC Webhook → 웹훅 → 웹훅 추가에 붙여넣어 주세요.'); }
+  catch(e){ window.prompt('아래 주소를 길게 눌러 복사하세요', u); }
+}
+async function runHcReplay(){
+  const url = (localStorage.getItem(LS_KEYS.cloudurl)||'').trim();
+  if(!url) return;
+  if(!confirm('최근 14일 원본으로 워치 탭을 다시 계산할까요? (기존 기록·점수는 바뀌지 않아요)')) return;
+  hcUi = Object.assign({}, hcUi, {replay:{running:true, msg:'다시 계산 중...'}}); render();
+  let done = 0, fail = 0, first = true;
+  try{
+    for(let i = 0; i < 30; i++){
+      const res = await fetchWithTimeout(url + (url.includes('?')?'&':'?') + 'hcReplay=1' + (first ? '&reset=1' : '') + '&ts=' + Date.now(), {}, 150000);
+      const r = await res.json(); first = false;
+      if(!r.ok) throw new Error(r.error || '알 수 없는 오류');
+      done += r.done || 0; fail += r.fail || 0;
+      hcUi = Object.assign({}, hcUi, {replay:{running:true, msg:`${done}개 반영${r.more ? ' · 남은 ' + r.left + '개' : ''}...`}}); render();
+      if(!r.more) break;
+    }
+    hcUi = Object.assign({}, hcUi, {replay:{running:false, msg:`완료: 원본 ${done}개 다시 반영${fail ? ' · 읽지 못한 원본 ' + fail + '개' : ''}`}});
+  }catch(e){
+    hcUi = Object.assign({}, hcUi, {replay:{running:false, msg:'실패: ' + (e && e.message ? e.message : String(e))}});
+  }
+  render();
+}
 // 2026-10-18 추가(C2): 설정탭 "데이터 점검" 결과. 읽기 전용(데이터를 바꾸지 않음).
 let dataCheckUi = {ran:false, at:null, items:[]};
 function runDataCheck(){
