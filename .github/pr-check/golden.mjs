@@ -285,4 +285,37 @@ const sh = await withApp('index.html', page => page.evaluate(() => {
 }));
 add('근력 추천 조건(맞음·심박·잠·어제 근력·주 2회·그제 근력·밤 13개)', [true, false, false, false, false, true, false], sh);
 
+// ⑧ 시트 쓰기 차례 지키기(Code.gs 2026-12-09d) — 가짜 잠금·가짜 저장 함수. 실제 시트·서버에 닿지 않는다.
+//  배경: 잠금 없이 두 실행이 겹치면 upsertSheet_가 읽어 둔 행 번호로 써서 새 행 하나가 사라지거나 다른 날 행을 덮었다(가짜 시트로 재현, 2026-12-09).
+//  기대(규칙): a) 잠금을 못 얻으면 저장 함수를 한 번도 부르지 않고 {ok:false, busy:true} — 앱은 이 응답을 실패로 보고 저장 대기를 유지한 채 재시도
+//             b) 잠금을 얻으면 저장 1번·잠금 해제 1번·{ok:true}   c) 저장 중 오류가 나도 잠금은 풀림(다음 실행이 막히지 않게)
+//             d) 채팅 ?push도 잠금을 못 얻으면 쓰지 않고 busy   e) 대기 시간은 5초(앱 저장 요청 시간 예산 최소 8초 안)
+const lockRun = (canLock, saveFn, call) => {
+  const log = { saves: 0, releases: 0, waits: [] };
+  const out = (t) => ({ setMimeType: () => ({ text: t }) });
+  const g = loadGas('gas/Code.gs', {
+    LockService: { getScriptLock: () => ({ tryLock: ms => { log.waits.push(ms); return canLock; }, releaseLock: () => { log.releases++; } }) },
+    ContentService: { createTextOutput: out, MimeType: { JSON: 'json' } },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({}) },
+    PropertiesService: { getScriptProperties: () => ({ setProperty() {}, getProperty: () => null }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
+    Utilities: { base64Decode: s => s, newBlob: b => ({ getDataAsString: () => b }) },
+  });
+  g.applyIncoming_ = () => { log.saves++; return saveFn(); };
+  let res, err = null;
+  try { res = call(g); } catch (e) { err = String(e.message || e); }
+  const body = res && res.text ? JSON.parse(res.text) : null;
+  return { log, body, err };
+};
+const postE = { parameter: {}, postData: { contents: JSON.stringify({ steps: [{ date: '2027-01-05', steps: 5000 }] }) } };
+const lkA = lockRun(false, () => ({ scoresSkipped: true }), g => g.doPost(postE));
+const lkB = lockRun(true, () => ({ scoresSkipped: true }), g => g.doPost(postE));
+const lkC = lockRun(true, () => { throw new Error('가짜 저장 오류'); }, g => g.doPost(postE));
+const lkD = lockRun(false, () => ({}), g => g.doGet({ parameter: { light: '1', push: JSON.stringify({ meals: [{ date: '2027-01-05', calories: 1700 }] }) } }));
+add('쓰기 잠금 a) 못 얻으면 안 쓰고 busy', [0, false, true], [lkA.log.saves, lkA.body && lkA.body.ok, lkA.body && lkA.body.busy]);
+add('쓰기 잠금 b) 얻으면 저장 1번·해제 1번·ok', [1, 1, true], [lkB.log.saves, lkB.log.releases, lkB.body && lkB.body.ok]);
+add('쓰기 잠금 c) 저장 중 오류여도 잠금 해제', [1, 1, true], [lkC.log.saves, lkC.log.releases, /가짜 저장 오류/.test(lkC.err || '')]);
+add('쓰기 잠금 d) 채팅 ?push도 못 얻으면 안 쓰고 busy', [0, true], [lkD.log.saves, lkD.body && lkD.body.busy]);
+add('쓰기 잠금 e) 대기 5초', [5000], lkB.log.waits);
+
 report(results);

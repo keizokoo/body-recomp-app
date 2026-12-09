@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-09c'; // [2026-12-09c] 워치 데이터 활용 3종(앱 2026-12-09-a와 짝): Meta monthlyEnergy(실제 소비 칼로리, 28일·9,400/1,800·범위 ±2배 흔들림)·whatWorked(좋은 주 절반 vs 나머지, 8주부터)·sleepNights(겹친 수면 조각 합친 밤별 요약) — 매월 20일 10시 이후 자동, ?monthlyCalc=1 지금 계산, doGet insights로 앱에 전달. 점수·기존 탭 변경 없음
+const CODE_VERSION_ = '2026-12-09d'; // [2026-12-09d] 시트 쓰기 차례 지키기(앱 변경 없음, 앱 2026-12-09-a와 짝): 앱 저장(doPost)·?push도 인박스·워치와 같은 스크립트 잠금(withWriteLock_, 5초) — 못 얻으면 쓰지 않고 busy로 답해 앱이 자동 재시도. 두 실행이 겹치면 새 행이 사라지거나 다른 날 행을 덮던 문제(기준값 테스트 ⑦로 재현)
+// 이전: const CODE_VERSION_ = '2026-12-09c'; // [2026-12-09c] 워치 데이터 활용 3종(앱 2026-12-09-a와 짝): Meta monthlyEnergy(실제 소비 칼로리, 28일·9,400/1,800·범위 ±2배 흔들림)·whatWorked(좋은 주 절반 vs 나머지, 8주부터)·sleepNights(겹친 수면 조각 합친 밤별 요약) — 매월 20일 10시 이후 자동, ?monthlyCalc=1 지금 계산, doGet insights로 앱에 전달. 점수·기존 탭 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-09b'; // [2026-12-09b] 걸음 자동 기록 다시 켬(HC_WRITE_STEPS_=true): Steps 시트에 삼성 헬스 하루 기록(화면 숫자)만 씀, 겹친 '일일' 합계는 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-09a'; // [2026-12-09a] 하루 걸음 = 삼성 헬스 '하루 기록'(화면 숫자와 같음): 해상도 '전체'의 원시 기록 중 자정 시작 하루 기록만 쓰고 1분 기록(폰 자체 걸음과 겹침)은 건너뜀, 같은 날은 삼성 헬스 우선. Steps 자동 기록은 계속 멈춤(HC_WRITE_STEPS_=false). 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-08h'; // [2026-12-08h] 걸음 자동 기록 멈춤(HC_WRITE_STEPS_=false): 헬스 커넥트 하루 걸음이 삼성 헬스 화면보다 훨씬 커서 원인 확인 전까지 Steps에 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
@@ -3786,7 +3787,7 @@ function doGet(e){
     try{
       const decoded = Utilities.newBlob(Utilities.base64Decode(e.parameter.push)).getDataAsString('UTF-8');
       const data = JSON.parse(decoded);
-      applyIncoming_(ss, data);
+      if(withWriteLock_(() => applyIncoming_(ss, data)).busy) return ContentService.createTextOutput(JSON.stringify({ok:false, busy:true, error: WRITE_BUSY_MSG_})).setMimeType(ContentService.MimeType.JSON); // [2026-12-09d] 차례 지키기
     } catch(err){
       return ContentService.createTextOutput(JSON.stringify({ok:false, error:String(err)})).setMimeType(ContentService.MimeType.JSON);
     }
@@ -3858,12 +3859,31 @@ function doGet(e){
 
 
 
+/**
+ * [2026-12-09d] 시트 쓰기 차례 지키기. 채팅 인박스(processInbox_)·워치(hcHandlePost_)·비교표(hcDaily_)는 이미
+ * 스크립트 잠금을 쓰는데, 앱 저장(doPost)과 ?push만 잠금 없이 써서, 두 실행이 겹치면 upsertSheet_가 읽어 둔
+ * 행 번호로 쓰는 탓에 새 행 하나가 사라지거나(같은 줄에 둘이 씀) 다른 날 행을 덮어쓸 수 있었다(가짜 시트로 재현,
+ * 기준값 테스트 ⑦). 잠금을 못 얻으면 아무것도 쓰지 않고 busy로 답한다 → 앱은 실패로 보고 저장 대기를 유지한 채
+ * 자동 재시도(20초·60초·180초)하고, 채팅 ?push는 인박스(1분 확인)로 다시 들어온다.
+ * applyIncoming_ 안에서 잠그지 않는 이유: processInbox_가 이미 잠금을 잡은 채 applyIncoming_를 부른다.
+ * 대기 5초: 앱의 저장 요청 시간 예산(30초 중 남은 시간, 최소 8초) 안에 들도록.
+ */
+const WRITE_LOCK_WAIT_MS_ = 5000;
+function withWriteLock_(fn){
+  const lock = LockService.getScriptLock();
+  if(!lock.tryLock(WRITE_LOCK_WAIT_MS_)) return {busy: true};
+  try{ return {busy: false, value: fn()}; }
+  finally{ try{ lock.releaseLock(); }catch(lErr){ Logger.log('잠금 해제 실패(무시): ' + lErr); } }
+}
+const WRITE_BUSY_MSG_ = '서버가 다른 기록을 정리하는 중이라 이번 저장은 쉬었어요. 잠시 뒤 자동으로 다시 저장해요.';
 function doPost(e){
   if(e && e.parameter && e.parameter.hc) return hcHandlePost_(e); // [2026-12-08a] 워치 자동 수신 — 앱 동기화·APP_POST_MS와 섞지 않음
   const t0_ = Date.now(); REQ_T0_ = t0_;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const data = JSON.parse(e.postData.contents);
-  const inInfo_ = applyIncoming_(ss, data, {fromApp: true});
+  const w_ = withWriteLock_(() => applyIncoming_(ss, data, {fromApp: true})); // [2026-12-09d] 차례 지키기
+  if(w_.busy) return ContentService.createTextOutput(JSON.stringify({ok:false, busy:true, error: WRITE_BUSY_MSG_, serverMs: Date.now() - t0_})).setMimeType(ContentService.MimeType.JSON);
+  const inInfo_ = w_.value;
   try{ PropertiesService.getScriptProperties().setProperty('APP_POST_MS', String(Date.now())); }catch(apErr){ Logger.log('앱 저장 시각 기록 실패(무시): ' + apErr); } // [2026-12-05a] E-5
   // [2026-10-05 추가] 방금 저장으로 다시 계산된 하루 점수를 응답에 실어 앱이 바로 표시하게 함(별도 재조회 불필요).
   // 점수 조회가 실패해도 저장 성공(ok:true)은 그대로 — dailyScores만 빠진다.
