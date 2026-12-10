@@ -2,6 +2,7 @@
 
 CLAUDE.md "결정 기록"의 전문을 모아 둔 곳(2026-12-05부터). 대화 시작 때 자동으로 읽히지 않으니 필요할 때 grep으로 찾는다. 새 결정은 맨 위에 추가.
 
+- 2026-12-11(수면 겹침 확인): 정희님 "지금 진행"으로 수면 조각 겹침 제거를 시작했다가 코드를 열어 보니 `insSleepNights_`(Code.gs 2026-12-09c)가 이미 겹친 조각을 "서로 겹치지 않는 조각들의 수면 합이 가장 큰 조합"으로 세고 기준값 테스트 ⑦(golden.mjs)이 확인함 — 새로 만들 일 없음. 날짜별 수면 합을 내는 곳은 이 함수 하나(HC_Compare는 걸음·운동만, Sleep 시트는 조각 그대로 저장). 남은 일의 ① 후보를 지움.
 - 2026-12-10(진행 기록): 정희님 스킬 solo-app-code-edit·solo-app-new-build·gas-nondev-walkthrough 새 판(자동 병합 규칙) 설치 완료. 정희님이 6개 저장소(moneytrail·body-recomp-app·meeting-budget·travel-budget·work-dashboard·swingnote) 'Automatically delete head branches'를 켬 — API로 6개 모두 true 확인. 이제 병합하면 갈래가 자동으로 지워짐.
 - 2026-12-10(자동 병합 규칙): 정희님 결정 — 앞으로 PR 병합은 Claude가 한다(모든 1인 개발 앱). 기본: PR 자동 검사(pr-check) ✅ + 폭 360·412·다크 확인 → Claude 병합 → 병합한 갈래 삭제 → 반영 확인 한 줄 보고(서버 변경은 병합 커밋 검사 `watch` = 텔레그램 "✅ 서버 반영 완료", 업무 대시보드는 회사 메일 발송 예정). 예외(정희님 병합, 이때만 "이 수정을 실제 앱에 합칠까요?"·병합 버튼 안내): ① 데이터 삭제·저장 형식 변경 ② Apps Script 권한을 새로 허용해야 하는 작업 ③ 비밀값(토큰·키) 관련. Claude 작업 환경은 갈래 삭제(git push --delete·refs API)와 저장소 설정 변경이 막혀 있음(HTTP 403) → 병합한 갈래는 저장소 설정 'Automatically delete head branches'(정희님이 저장소마다 1번 켬)로 GitHub이 지우고, 이미 병합된 옛 갈래는 정희님이 GitHub 갈래 화면에서 지움. 스킬 solo-app-code-edit·solo-app-new-build·gas-nondev-walkthrough도 같은 규칙으로 고쳐 `.skill` 전달. 스윙노트는 별도 요청문에서 반영.
 - 2026-12-09(저장 차례 지키기 반영 확인, 17:30): #73 병합 → 반영 확인 알림 ✅ 서버 반영 완료(Code.gs 2026-12-09d). #72(Code.gs 2026-12-09c)도 08:06 ✅ 확인 → 배포기 웹앱 주소 연결 확인 항목 끝. 정희님 "다 진행했고" = 새 월간 점검 스킬 설치 완료.
