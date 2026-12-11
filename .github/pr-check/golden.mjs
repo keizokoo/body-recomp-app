@@ -318,4 +318,11 @@ add('쓰기 잠금 c) 저장 중 오류여도 잠금 해제', [1, 1, true], [lkC
 add('쓰기 잠금 d) 채팅 ?push도 못 얻으면 안 쓰고 busy', [0, true], [lkD.log.saves, lkD.body && lkD.body.busy]);
 add('쓰기 잠금 e) 대기 5초', [5000], lkB.log.waits);
 
+// ⑨ 2026-12-11-a: 월 점검일 = 매월 20일이 계속 이어짐(예전 표는 2027-03-20에서 끝남) · 점검 기간 20~22일 · 계획선은 끝난 뒤 마지막 점 유지
+const chk = await withApp('index.html', page => page.evaluate(() => {
+  const n = nextCheckInfo_('2027-03-21'), p = planAt_('2027-06-01'), last = PLAN_POINTS_[PLAN_POINTS_.length - 1];
+  return [n && n.date, n && n.days, inCheckWindow_('2027-05-22'), inCheckWindow_('2027-05-23'), CHECK_DATES_[0], p.muscle === last[1] && p.fat === last[2]];
+}));
+add('월 점검일 계속(3/21 → 4/20 · 30일 · 5/22 점검 기간 · 5/23 아님 · 첫 날 · 계획선 끝 유지)', ['2027-04-20', 30, true, false, '2026-11-20', true], chk);
+
 report(results);
