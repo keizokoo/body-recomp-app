@@ -611,7 +611,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-11-a (월 점검일을 매월 20일로 계속 이어지게 — 2027년 3월 뒤에도 점검 신호등·다음 점검 안내. 짝: Code.gs 2026-12-09d)';
+const APP_BUILD_VERSION = '2026-12-21-a (단백질 목표 140~160g·점수 하한 140g — 12/21 시작 주부터, 그 전 주는 옛 기준 그대로. 짝: Code.gs 2026-12-21a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -815,7 +815,16 @@ function inferPartsForEntry(w){
 const CARDIO_HR_TARGET_DEFAULT = {min:105, max:125};
 let CARDIO_HR_TARGET = CARDIO_HR_TARGET_DEFAULT;
 // 단백질 목표 (기존 체중×1.6g/kg에서 상향 조정, 절대량 기준)
-const PROTEIN_TARGET_DEFAULT = {min:130, max:160}; // 2026-11-07 개정: 140~170→130~160g(총 단백질 1.62g/kg 이상은 근육 증가가 더 늘지 않음(Morton 2018, 71kg 기준 115~156g) · 제지방 57kg×2.3g=131g). 점수·체크 하한은 120g. 이전: 2026-07-29 하한 150→140g(ISSN Aragon 2017)
+const PROTEIN_TARGET_DEFAULT = {min:140, max:160}; // 2026-12-21 개정(정희님 확정): 130~160→140~160g, 점수·체크 하한 120→140g. 이전: 2026-11-07 140~170→130~160g(하한 120g), 2026-07-29 하한 150→140g
+// 단백질 기준은 날짜로 나눈다(상태 확정/잠정 아님). 2026-12-21 미만 날짜·주는 옛 기준 그대로 — 과거 점수·표시가 바뀌지 않게. 서버 Code.gs·calc.py의 proteinRuleFor_와 같은 규칙.
+const PROTEIN_RULE_CUTOFF_ = '2026-12-21';
+const PROTEIN_GOAL_RULE_ = '2026-12-21'; // 설정에 저장한 단백질 목표값의 규칙 표식: 이 표식이 아니면 저장값을 무시하고 기본값 사용
+const PROTEIN_RULE_OLD_ = {low:120, targetLow:130, targetHigh:160};
+function proteinRuleFor_(date){ // → {low: 점수 체크 하한, targetLow·targetHigh: 하루 목표}
+  const d = String(date||'').slice(0,10);
+  if(d && d < PROTEIN_RULE_CUTOFF_) return PROTEIN_RULE_OLD_;
+  return {low:140, targetLow:PROTEIN_TARGET.min, targetHigh:PROTEIN_TARGET.max};
+}
 let PROTEIN_TARGET = PROTEIN_TARGET_DEFAULT;
 
 // 2026-08-13 추가: 특이일(과식/음주/컨디션난조 등) — 이 프로젝트의 임무 자체가 "음주, 과식 등
@@ -1877,7 +1886,7 @@ function applyGoalOverrides_(){
   CARDIO_HR_TARGET = (g.cardioHR && g.cardioHR.min!=null && g.cardioHR.max!=null) ? {min:g.cardioHR.min, max:g.cardioHR.max} : CARDIO_HR_TARGET_DEFAULT;
   CARB_TARGET_RANGES = g.carbRanges ? Object.assign({}, CARB_TARGET_RANGES_DEFAULT, g.carbRanges) : CARB_TARGET_RANGES_DEFAULT;
 
-  const proteinRuleOk_ = !!(g.protein && g.protein.rule==='2026-11-07'); // 2026-11-07: 새 기준 이전에 저장한 단백질 값(140~170 등)은 무시하고 기본값(130~160) 사용
+  const proteinRuleOk_ = !!(g.protein && g.protein.rule===PROTEIN_GOAL_RULE_); // 2026-12-21: 새 기준 이전에 저장한 단백질 값(140~170·130~160 등)은 무시하고 기본값(140~160) 사용
   if(proteinRuleOk_ && g.protein.mode==='auto' && g.protein.perKgMin && g.protein.perKgMax){
     const last = sortedInbody().slice(-1)[0];
     if(last && last.weight){
@@ -1930,6 +1939,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-21-a','단백질 목표를 130~160g에서 140~160g으로, 점수 체크 하한을 120g에서 140g으로 올림(정희님 결정). 날짜 기준이라 12/21 이후 날짜·주에만 적용되고 그 전 점수·표시는 그대로예요(Code.gs 2026-12-21a와 짝).'],
   ['2026-12-11-a','월 점검일 표가 2027-03-20에서 끝나 그 뒤로 이번 주 목표 카드의 점검 신호등·"다음 점검까지" 안내가 사라지던 것 — 매월 20일을 올해+2년까지 자동으로 만들게 바꿈(앱 3종 점검, 정희님 "둘다 진행"). 계획선은 2027-03-09 마지막 점을 유지 목표로 계속 비교. 서버 변경 없음.'],
   ['2026-12-09-a','워치 데이터 활용 3종(정희님 요청서, 답 "1가 2가 3그대로") — ① 월 점검 칸에 "실제 소비 칼로리" 한 줄(최근 28일 식단 평균과 몸 변화로 거꾸로 계산, 범위로 표시, 지금 목표와 차이만 보여 주고 목표는 안 바꿈, 식단 20일·인바디 12회 미만이면 다음 달) ② 그 아래 접힌 "나에게 효과 있었던 것"(수면·수면 중 최저 심박·술자리·근력·유산소·단백질·섭취, 걸음은 2027-01-05부터 — 8주 전엔 쌓는 중) ③ 이번 주 목표 카드 머리에 조건이 다 맞는 날만 "💪 오늘 근력 추천"(밤 14개 쌓이기 전엔 안 보임) ④ 설정 탭 "월 점검 숫자 지금 계산" 버튼. 계산은 서버(Code.gs 2026-12-09c)가 Meta에 적고 앱·월 점검이 같은 값을 읽음. 점수·기존 기록·알림 변경 없음'],
   ['2026-12-08-d','워치 수신 보완(정희님 "주는 데이터 저장 같이 해") — 서버(Code.gs 2026-12-08d)가 총 칼로리·체중·체지방·기초대사·산소 포화도·거리 등 그 밖의 종류도 새 탭 HC_Other에 모두 저장(저장만, 비교·점수엔 안 씀), 카드의 "꺼 주세요" 안내 삭제. [원본으로 다시 계산]을 누른 뒤 상태도 새로 받아, 처음 [상태 보기] 때의 "아직 없음"이 그대로 남던 것 수정. sw v28.'],
@@ -3323,12 +3333,12 @@ function goalStallHtml_(){
     const avgAll = avg(meals.map(kc)), avgDrink = avg(drink.map(kc)), avgOther = avg(other.map(kc));
     const excess = drink.reduce((s,m)=> s + Math.max(0, kc(m)-KCAL_TARGET_MID), 0) / meals.length;
     const over = meals.filter(m => kc(m) > KCAL_BAND_HIGH).length;
-    const prot = meals.map(m => Number(m.protein)||0), prot120 = prot.filter(p => p>=120).length;
+    const prot = meals.map(m => Number(m.protein)||0), protLows = meals.map(m => proteinRuleFor_(m.date).low), protOk = prot.filter((p,i) => p>=protLows[i]).length, protLowLbl = (Math.min(...protLows)===Math.max(...protLows)) ? protLows[0]+'g' : '기준(12/21 전 120g·후 140g)';
     html += row('식단 평균', `${meals.length}일 · ${Math.round(avgAll).toLocaleString('ko-KR')}kcal <span class="dim">(목표 ${KCAL_TARGET_MID.toLocaleString('ko-KR')})</span>`);
     html += row('음주일 / 그 외', drink.length ? `${drink.length}일 ${Math.round(avgDrink).toLocaleString('ko-KR')} / ${Math.round(avgOther).toLocaleString('ko-KR')}kcal` : '음주일 없음');
     if(drink.length) html += row('음주일 목표 초과분', `하루 평균 +${Math.round(excess)}kcal <span class="dim">(기록일 평균으로 환산)</span>`);
     html += row(`${KCAL_BAND_HIGH.toLocaleString('ko-KR')}kcal 초과일`, `${over}일`);
-    html += row('단백질', `평균 ${Math.round(avg(prot))}g · 120g↑ ${prot120}/${meals.length}일`);
+    html += row('단백질', `평균 ${Math.round(avg(prot))}g · ${protLowLbl}↑ ${protOk}/${meals.length}일`);
     if(drink.length && excess >= 100 && avgOther !== null) notes2.push(`음주일 초과분이 하루 평균 +${Math.round(excess)}kcal이고, 그 외 날 평균은 ${Math.round(avgOther).toLocaleString('ko-KR')}kcal${(avgOther>=KCAL_BAND_LOW && avgOther<=KCAL_BAND_HIGH) ? '로 밴드 안이에요' : '예요'}.`);
   }
   let strengthDays = 0, cardioMin = 0, cardioDays = 0;
@@ -3971,8 +3981,8 @@ function computeNutritionInsightV2_(ib, meals){
   const _kt = kcalWeekTarget_(); const targetLow = _kt.low, targetHigh = _kt.high; // 2026-11-07: 주 평균 목표 밴드(운동 가산 포함)
   const calErr = calorieErrorKcal_();
   const avg = normal.reduce((s,m)=>s+Number(m.calories),0)/normal.length;
-  const pMin = PROTEIN_TARGET.min;
-  const pOk = normal.filter(m => Number(m.protein) >= pMin).length;
+  const pMin = proteinRuleFor_(todayISO()).targetLow; // 안내 문구용(오늘 기준)
+  const pOk = normal.filter(m => Number(m.protein) >= proteinRuleFor_(m.date).targetLow).length; // 날짜별 기준
   const over = normal.filter(m => Number(m.calories) > INSIGHT_CFG_.calOverLimit).length;
   // 2026-10-26(C안): 7일 평균 판정 — 목표와의 차이가 추정 오차 안이면 이탈로 보지 않는다(기존 여유 150kcal보다 오차가 크면 오차를 쓴다).
   const margin = Math.max(INSIGHT_CFG_.calMargin, calErr || 0);
@@ -3997,7 +4007,7 @@ function computeMuscleInsightV2_(ib){
   const delta = blockMA7Delta(ib, 'muscle');
   const toGoal = NEW_GOAL && NEW_GOAL.muscle ? NEW_GOAL.muscle - gb.muscle : 33 - gb.muscle;
   let tone, action;
-  if(gap <= INSIGHT_CFG_.muscleWarnGap){ tone='warn'; action = '단백질 120g↑(목표 130~160g)과 주 2회 근력을 지키고, 월 점검일에 같이 확인해요.'; }
+  if(gap <= INSIGHT_CFG_.muscleWarnGap){ tone='warn'; action = `단백질 ${proteinRuleFor_(todayISO()).low}g↑(목표 ${proteinRuleFor_(todayISO()).targetLow}~${proteinRuleFor_(todayISO()).targetHigh}g)과 주 2회 근력을 지키고, 월 점검일에 같이 확인해요.`; }
   else if(gap >= INSIGHT_CFG_.muscleOkGap){ tone='good'; action = '지금 루틴을 그대로 이어가세요.'; }
   else { tone='neutral'; action = '큰 문제는 아니에요. 근력 횟수와 단백질만 챙기면 돼요.'; }
   const deltaTxt = delta===null ? '' : `, 직전 7번 평균 대비 ${delta>0?'+':''}${fmt(delta,2)}kg`;
@@ -4878,7 +4888,7 @@ function computeStrengthsAndImprovements(ib, workouts, meals){
   const workoutDaysLast7 = last7Dates.filter(d => { const t=classifyDayType(workouts,d); return t && t.type!=='휴식'; }).length;
 
   const recentMeals = [...meals].filter(m=>m.date<today).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10); // 오늘 중간 기록 제외
-  const proteinRate = recentMeals.length ? (recentMeals.filter(m => (m.protein||0) >= PROTEIN_TARGET.min).length / recentMeals.length * 100) : null;
+  const proteinRate = recentMeals.length ? (recentMeals.filter(m => (m.protein||0) >= proteinRuleFor_(m.date).targetLow).length / recentMeals.length * 100) : null;
 
   const calorieRate = (last.bmr && recentMeals.length) ? (recentMeals.filter(m => {
     const _kt = kcalWeekTarget_(m.date); const lo = _kt.low, hi = _kt.high; // 2026-11-07: 그 주 목표 밴드(운동 가산 포함)
@@ -4907,7 +4917,7 @@ function computeStrengthsAndImprovements(ib, workouts, meals){
   if(fatMassLoss > 0) strengths.push({title:'체지방량 감소', detail:`시작 대비 ${fmt(fatMassLoss)}kg 감량`});
   if(muscleAssess.tone === 'good') strengths.push({title:'골격근 보존 우수', detail: muscleAssess.muscleLoss<=0 ? `골격근량 감소 없이 유지 중 (현재 ${fmt(lastBC.muscle)}kg${lastBC.date!==last.date?`, ${lastBC.date} 기준`:''})` : `체중 -${fmt(muscleAssess.weightLossPct,1)}% 대비 골격근 -${fmt(muscleAssess.muscleLossPct,1)}% — 비율 ${fmt(muscleAssess.ratio,2)}로 SURMOUNT-1 DEXA 실측 기준(0.51)보다 낮아요`});
   if(workoutDaysLast7 >= 4) strengths.push({title:'꾸준한 운동 습관', detail:`최근 7일 중 ${workoutDaysLast7}일 운동`});
-  if(proteinRate !== null && proteinRate >= 70) strengths.push({title:'단백질 섭취 잘 지킴', detail:`최근 10일 중 ${fmt(proteinRate,0)}%에서 목표(${PROTEIN_TARGET.min}~${PROTEIN_TARGET.max}g) 충족${mealStaleNote}`});
+  if(proteinRate !== null && proteinRate >= 70) strengths.push({title:'단백질 섭취 잘 지킴', detail:`최근 10일 중 ${fmt(proteinRate,0)}%에서 목표(${proteinRuleFor_(todayISO()).targetLow}~${proteinRuleFor_(todayISO()).targetHigh}g) 충족${mealStaleNote}`});
   if(calorieRate !== null && calorieRate >= 70) strengths.push({title:'칼로리 목표 준수 양호', detail:`최근 10일 중 ${fmt(calorieRate,0)}%가 목표 범위 안${mealStaleNote}`});
   if(maTrend <= -0.2) strengths.push({title:'체지방률 추세 개선 중', detail:`7일 이동평균 기준 ${fmt(Math.abs(maTrend),2)}%p 하락`});
 
@@ -5783,10 +5793,10 @@ function renderDashboard(){
   `;
 }
 // 2026-11-07 개편: 대시보드 "이번 주 목표" 카드. 칼로리는 하루가 아니라 이번 주(월~일) 평균 목표(2,050, 1,900~2,200)로 보고,
-// 오늘 포함 남은 날 하루 평균을 알려준다. 기초대사·운동 보정·탄수 등급은 쓰지 않는다. 단백질은 오늘 목표(130~160g, 점수 체크는 120g↑).
+// 오늘 포함 남은 날 하루 평균을 알려준다. 기초대사·운동 보정·탄수 등급은 쓰지 않는다. 단백질은 오늘 목표(proteinRuleFor_ — 2026-12-21부터 140~160g, 점수 체크 140g↑).
 function renderTodayRemainingCard_(){
   const todayD = todayISO();
-  const prot = PROTEIN_TARGET;
+  const _pr = proteinRuleFor_(todayD), prot = {min:_pr.targetLow, max:_pr.targetHigh};
   const monD = new Date(todayD+'T12:00:00'); monD.setDate(monD.getDate() - ((monD.getDay()+6)%7));
   const days = []; for(let i=0;i<7;i++){ const d = new Date(monD); d.setDate(d.getDate()+i); days.push(toLocalISO(d)); }
   const meals = (state.meals||[]).filter(m => m && days.includes(String(m.date).slice(0,10)) && Number(m.calories) > 0);
@@ -5878,7 +5888,7 @@ function renderWeeklyScoreCard(){
       <div class="section-label good">${secNum('00a')}주간 점수 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 월~일 한 주 행동 평가(체성분 판정 아님)</span></div>
       ${head}
       <div style="margin-top:10px;${cur && hasN(cur.score) ? '' : ' opacity:.55;'}">${items}</div>
-      <div class="dim" style="font-size:12px; margin-top:6px;">근력 주 2회·유산소(30분↑ 또는 3km↑) 주 3회·단백질 120g↑ 5일·기록 6일·주 평균 ${cur && hasN(cur.kcalTarget) ? (Number(cur.kcalTarget)-KCAL_BAND_HALF).toLocaleString()+'~'+(Number(cur.kcalTarget)+KCAL_BAND_HALF).toLocaleString() : '1,900~2,200'}kcal(운동 많은 주는 가산)이면 만점이에요. 탄수·기초대사는 점수에 쓰지 않아요.</div>
+      <div class="dim" style="font-size:12px; margin-top:6px;">근력 주 2회·유산소(30분↑ 또는 3km↑) 주 3회·단백질 ${proteinRuleFor_(cur && cur.date ? cur.date : todayISO()).low}g↑ 5일·기록 6일·주 평균 ${cur && hasN(cur.kcalTarget) ? (Number(cur.kcalTarget)-KCAL_BAND_HALF).toLocaleString()+'~'+(Number(cur.kcalTarget)+KCAL_BAND_HALF).toLocaleString() : '1,900~2,200'}kcal(운동 많은 주는 가산)이면 만점이에요. 탄수·기초대사는 점수에 쓰지 않아요.</div>
       <div style="display:flex; justify-content:space-between; align-items:baseline; margin:10px 0 2px;">
         <span class="dim" style="font-size:12px;">최근 6주 추이</span>
       </div>
@@ -6189,7 +6199,7 @@ function renderLog(){
     const _kt = kcalWeekTarget_(wDates[0]); const calLow = _kt.low, calHigh = _kt.high; // 2026-11-07: 그 주 목표 밴드(운동 가산 포함, 기초대사 방식 폐지)
     const calMid = _kt.mid;
     const calAchievePct = (avgCal!=null && calMid) ? Math.round(avgCal/calMid*100) : null;
-    const proteinMid = (PROTEIN_TARGET.min+PROTEIN_TARGET.max)/2;
+    const _pw = proteinRuleFor_(wDates[0]), proteinMid = (_pw.targetLow+_pw.targetHigh)/2;
     const proteinAchievePct = avgProtein!=null ? Math.round(avgProtein/proteinMid*100) : null;
     const wkStrength = wDates.filter(d => { const t=classifyDayType(state.workouts,d); return t && (t.type==='근력'||t.type==='둘다'); }).length;
     const wkCardio = wDates.filter(d => { const t=classifyDayType(state.workouts,d); return t && (t.type==='유산소'||t.type==='둘다'); }).length;
@@ -6215,7 +6225,7 @@ function renderLog(){
 
 function dayRow(date, i, wArr, m, prev){
   const target = kcalWeekTarget_(date).mid; // 2026-11-07: 그 주 평균 목표(하루 참고선)
-  const proteinTarget = PROTEIN_TARGET.min;
+  const proteinTarget = proteinRuleFor_(date).targetLow;
 
   let ibCol = `<span class="empty">기록 없음</span>`;
   if(i){
@@ -6389,14 +6399,14 @@ function renderGoal(){
           // "NaNkcal"이 표시되던 버그 — bmr 실측값이 있는 가장 최근 기록(lastBC) 사용
           const _kt = kcalWeekTarget_();
           const midCal = _kt.mid;
-          const proteinMid = Math.round((PROTEIN_TARGET.min+PROTEIN_TARGET.max)/2);
+          const _pg = proteinRuleFor_(todayISO()), proteinMid = Math.round((_pg.targetLow+_pg.targetHigh)/2);
           const proteinKcal = proteinMid*4;
           const remainKcal = midCal - proteinKcal;
           return `<div class="guide-item"><span class="guide-num">01</span><div class="guide-txt">칼로리는 하루가 아니라 <b>이번 주 평균 ${_kt.mid.toLocaleString()}kcal(${_kt.low.toLocaleString()}~${_kt.high.toLocaleString()})</b>로 보세요(기본 2,050 + 운동 가산 ${_kt.add}, 가산 규칙: 그 주 운동 합계가 2,300kcal를 넘으면 초과분의 60%를 하루 평균으로 나눠 더함 — 이번 주 운동 ${_kt.eat.toLocaleString()}kcal). 6/29~11/2 인바디 변화와 식단 평균으로 구한 유지 칼로리가 약 2,190kcal였고, 체지방을 주 0.14kg 줄이는 계획(하루 약 −150kcal)을 뺀 값이에요. 단백질 ${proteinMid}g(${proteinKcal}kcal)을 먼저 채우고 남은 약 ${remainKcal.toLocaleString()}kcal을 탄수·지방에 자유롭게 나누면 돼요(탄수 목표는 따로 없어요). 4주마다 실제 체지방 변화로 ±100kcal씩 다시 맞춰요.</div></div>`;
         })()}
         <div class="guide-item"><span class="guide-num">02</span><div class="guide-txt">tirzepatide DEXA 임상연구(SURMOUNT-1, Look et al. 2025, Diabetes Obes Metab)의 실측치로 계산하면 체중 -21.3% 대비 제지방량 -10.9%, 비율 0.51이에요. 지금 정희님의 골격근 비율은 ${muscleAssess.muscleLoss<=0 ? '0 (감소 없음)' : fmt(muscleAssess.ratio,2)}로 ${muscleAssess.tone==='good' ? '0.51보다 뚜렷이 낮아 근육을 잘 보존하고 있어요' : muscleAssess.tone==='neutral' ? '0.51 이내로 임상 기준 범위 안이에요' : '0.51을 넘어 저항운동 볼륨과 단백질 섭취를 점검할 필요가 있어요'}. 이 비율을 0.51 아래로 유지하는 게 목표예요.</div></div>
         <div class="guide-item"><span class="guide-num">03</span><div class="guide-txt">체지방률의 일일 변화는 BIA 특성상 수분·글리코겐 상태에 따라 흔들릴 수 있습니다. 하루 단위 반등에 일희일비하지 말고 7일 이동평균으로 추세를 판단하세요. 현재 추세는 ${maTrendDelta<=0?'하락(개선) 중':'상승(정체) 중'}입니다.</div></div>
-        <div class="guide-item"><span class="guide-num">04</span><div class="guide-txt">단백질은 하루 <b>${PROTEIN_TARGET.min}~${PROTEIN_TARGET.max}g</b>을 목표로 하세요(총 단백질 1.62g/kg 이상은 근육 증가가 더 늘지 않고, 제지방 57kg×2.3g≈131g이에요. 점수 체크 기준은 120g 이상). 총 칼로리가 같다면 탄수화물·지방 비율 자체는 지방감량에 큰 영향이 없지만(Hall et al. 2015), 단백질을 이 범위로 올리면 포만감·근손실 방어·식이성 발열효과 측면에서 유리해요.</div></div>
+        <div class="guide-item"><span class="guide-num">04</span><div class="guide-txt">단백질은 하루 <b>${proteinRuleFor_(todayISO()).targetLow}~${proteinRuleFor_(todayISO()).targetHigh}g</b>을 목표로 하세요(총 단백질 1.62g/kg 이상은 근육 증가가 더 늘지 않고 제지방 57kg×2.3g≈131g이지만, 2026-12-21부터 목표를 140~160g으로 올렸어요. 점수 체크 기준은 ${proteinRuleFor_(todayISO()).low}g 이상). 총 칼로리가 같다면 탄수화물·지방 비율 자체는 지방감량에 큰 영향이 없지만(Hall et al. 2015), 단백질을 이 범위로 올리면 포만감·근손실 방어·식이성 발열효과 측면에서 유리해요.</div></div>
       </div>
     </section>
   `;
@@ -7792,11 +7802,11 @@ function saveGoalSettings(){
   if(isAuto){
     const perKgMin = num_('goal-protein-perkgmin'), perKgMax = num_('goal-protein-perkgmax');
     if(perKgMin===null || perKgMax===null || perKgMin<=0 || perKgMax<=0){ alert('체중당 배율을 올바르게 입력해주세요.'); return; }
-    protein = {mode:'auto', perKgMin, perKgMax, rule:'2026-11-07'};
+    protein = {mode:'auto', perKgMin, perKgMax, rule:PROTEIN_GOAL_RULE_};
   } else {
     const pMin = num_('goal-protein-min'), pMax = num_('goal-protein-max');
     if(pMin===null || pMax===null){ alert('단백질 목표 값을 올바르게 입력해주세요.'); return; }
-    protein = {mode:'fixed', min:pMin, max:pMax, rule:'2026-11-07'};
+    protein = {mode:'fixed', min:pMin, max:pMax, rule:PROTEIN_GOAL_RULE_};
   }
 
   state.goals = {
