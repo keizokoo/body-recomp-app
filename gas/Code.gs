@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-09d'; // [2026-12-09d] 시트 쓰기 차례 지키기(앱 변경 없음, 앱 2026-12-09-a와 짝): 앱 저장(doPost)·?push도 인박스·워치와 같은 스크립트 잠금(withWriteLock_, 5초) — 못 얻으면 쓰지 않고 busy로 답해 앱이 자동 재시도. 두 실행이 겹치면 새 행이 사라지거나 다른 날 행을 덮던 문제(기준값 테스트 ⑦로 재현)
+const CODE_VERSION_ = '2026-12-21a'; // [2026-12-21a] 단백질 목표 140~160g·점수 하한 140g(앱 2026-12-21-a와 짝): proteinRuleFor_(date) 날짜 기준 함수 — weekStart·날짜가 2026-12-21 미만이면 옛 기준(하한 120g) 그대로라 과거 점수 불변. WEEKLY_SCORE_VERSION_ 2026-12-21. 텔레그램 단백질 문구도 날짜별.
+// 이전: const CODE_VERSION_ = '2026-12-09d'; // [2026-12-09d] 시트 쓰기 차례 지키기(앱 변경 없음, 앱 2026-12-09-a와 짝): 앱 저장(doPost)·?push도 인박스·워치와 같은 스크립트 잠금(withWriteLock_, 5초) — 못 얻으면 쓰지 않고 busy로 답해 앱이 자동 재시도. 두 실행이 겹치면 새 행이 사라지거나 다른 날 행을 덮던 문제(기준값 테스트 ⑦로 재현)
 // 이전: const CODE_VERSION_ = '2026-12-09c'; // [2026-12-09c] 워치 데이터 활용 3종(앱 2026-12-09-a와 짝): Meta monthlyEnergy(실제 소비 칼로리, 28일·9,400/1,800·범위 ±2배 흔들림)·whatWorked(좋은 주 절반 vs 나머지, 8주부터)·sleepNights(겹친 수면 조각 합친 밤별 요약) — 매월 20일 10시 이후 자동, ?monthlyCalc=1 지금 계산, doGet insights로 앱에 전달. 점수·기존 탭 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-09b'; // [2026-12-09b] 걸음 자동 기록 다시 켬(HC_WRITE_STEPS_=true): Steps 시트에 삼성 헬스 하루 기록(화면 숫자)만 씀, 겹친 '일일' 합계는 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-09a'; // [2026-12-09a] 하루 걸음 = 삼성 헬스 '하루 기록'(화면 숫자와 같음): 해상도 '전체'의 원시 기록 중 자정 시작 하루 기록만 쓰고 1분 기록(폰 자체 걸음과 겹침)은 건너뜀, 같은 날은 삼성 헬스 우선. Steps 자동 기록은 계속 멈춤(HC_WRITE_STEPS_=false). 앱 변경 없음(앱 2026-12-08-d와 짝).
@@ -675,7 +676,17 @@ function round1_(n){
 // 영원히 이 기본값 기준으로 델타를 계산해 알려주는 불일치가 있었음(20선 리포트 2번 항목).
 // 이제 let으로 바꾸고, applyGoalsOverride_(ss)가 Meta의 goals를 읽어 이 값들을 갱신한다 —
 // 클라이언트의 applyGoalOverrides_() 패턴과 동일한 구조.
-const PROTEIN_TARGET_RANGE_DEFAULT_ = [130, 160]; // 2026-11-07: 140~170→130~160g(총 단백질 1.62g/kg 이상 추가 이득 없음, 제지방 57kg×2.3g≈131g)
+const PROTEIN_TARGET_RANGE_DEFAULT_ = [140, 160]; // [2026-12-21] 130~160→140~160g(정희님 확정). 이전: 2026-11-07 140~170→130~160g(총 단백질 1.62g/kg 이상 추가 이득 없음, 제지방 57kg×2.3g≈131g)
+// [2026-12-21] 단백질 기준은 날짜로 나눈다(상태 확정/잠정이 아님): 2026-12-21 미만 날짜·주는 옛 기준(체크 하한 120g·목표 130~160g) 그대로, 이후는 새 기준(하한 140g·목표 기본 140~160g).
+// 앱 index.html·calc.py의 proteinRuleFor_/protein_rule_for와 같은 규칙. WeeklyScore 시트 열 이름 protein120Days는 그대로(시트 호환) — 값의 뜻은 "그 주 기준 하한 이상인 날 수".
+const PROTEIN_RULE_CUTOFF_ = '2026-12-21';
+const PROTEIN_GOAL_RULE_ = '2026-12-21'; // 설정에 저장한 단백질 목표의 규칙 표식 — 다르면 저장값 무시(앱과 같은 값)
+const PROTEIN_RULE_OLD_ = {low: 120, targetLow: 130, targetHigh: 160};
+function proteinRuleFor_(date){ // → {low: 점수 체크 하한, targetLow·targetHigh: 하루 목표}
+  const d = String(date || '').slice(0, 10);
+  if(d && d < PROTEIN_RULE_CUTOFF_) return PROTEIN_RULE_OLD_;
+  return {low: 140, targetLow: PROTEIN_TARGET_RANGE_[0], targetHigh: PROTEIN_TARGET_RANGE_[1]};
+}
 // [2026-11-20 추가] 인바디 메시지에 "목표 달성 현황" 섹션을 넣을지 스위치만 구현(기본 false — 11-17 "일일 레포트는 사실만" 원칙).
 const SHOW_GOAL_STATUS_ = false;
 // [2026-11-21 추가] 저녁 요약에 "남은 요일로 채울 칸" 안내를 넣을지 스위치(기본 true, 정희님이 불편하면 false로 끄면 됨).
@@ -722,7 +733,7 @@ function applyGoalsOverride_(ss){
   if(g.cardioHR && g.cardioHR.min!=null && g.cardioHR.max!=null){
     ZONE2_LOW_ = g.cardioHR.min; ZONE2_HIGH_ = g.cardioHR.max;
   }
-  const proteinRuleOk_ = !!(g.protein && g.protein.rule === '2026-11-07'); // 새 기준 이전에 저장된 값(140~170 등)은 무시
+  const proteinRuleOk_ = !!(g.protein && g.protein.rule === PROTEIN_GOAL_RULE_); // 새 기준 이전에 저장된 값(140~170·130~160 등)은 무시
   if(proteinRuleOk_ && g.protein.mode==='auto' && g.protein.perKgMin && g.protein.perKgMax){
     const allInbody = readSheet_(ss, SHEETS.inbody).filter(r=>r.weight!=null).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
     const last = allInbody[allInbody.length-1];
@@ -1710,7 +1721,7 @@ function computeDailyScoreForDate_(date, allInbody, allWorkouts, allMeals){
     meal: meal,
     workouts: allWorkouts,
     pr_kg: prKg,
-    protein_range: PROTEIN_TARGET_RANGE_,
+    protein_range: [proteinRuleFor_(date).targetLow, proteinRuleFor_(date).targetHigh], // 2026-12-21: 날짜별(그 전 날짜는 옛 130~160)
     carb_ranges: CARB_TARGET_RANGES_,
     estimated: estimated,
     special: special,
@@ -1775,16 +1786,16 @@ function saveDailyScore_(ss, r, status){
 
 // =====================================================================================
 // [2026-11-07 추가] 주간 점수(100점, 월~일) — 하루 점수를 대신해 앱·텔레그램에 보여주는 점수.
-//  근력 30(주 2회 만점, 1회 15) · 유산소 20(주 3회 만점, 비례) · 단백질 20(120g 이상 5일 만점, 비례) · 기록 10(6일 만점, 비례)
+//  근력 30(주 2회 만점, 1회 15) · 유산소 20(주 3회 만점, 비례) · 단백질 20(하한 이상 5일 만점, 비례 — 하한 120g, 2026-12-21 시작 주부터 140g) · 기록 10(6일 만점, 비례)
 //  · 칼로리 20(주 평균 1,950~2,200 만점, 밖으로 300kcal 벗어나면 0, 선형). 하루·주 단위 경고·색 구분은 하지 않는다(숫자만).
 //  근력일: 보조운동·유산소·회복이 아닌 세션 중 볼륨>0 또는 종목 기록 있음 또는 30분 이상(PT처럼 볼륨 기록이 없어도 근력 1회).
 //  유산소일: part가 정확히 '유산소' AND (30분 이상 OR 3km 이상)(심박은 참고만). 칼로리 밴드 1,900~2,200(2026-11-07b). 칼로리 평균은 오늘(진행 중)을 제외한다(그 주 다른 날이 없으면 오늘 포함).
 //  공식 사본: 채팅 점검 때 같은 값으로 재현 가능(2026-11-07 시트 기준 6주 백테스트 일치).
 // =====================================================================================
-const WEEKLY_SCORE_VERSION_ = '2026-11-30'; // 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화 — 과거 주 자동 재계산(최근 8주 점검 결과 변하는 주는 없었음, 그 이전 주는 세트별 RIR 기록이 없어 영향 없음)
+const WEEKLY_SCORE_VERSION_ = '2026-12-21'; // 단백질 하한을 날짜 기준 함수로(12/21 시작 주부터 140g, 그 전 주는 값 그대로 — 재계산해도 옛 점수 동일). 이전 2026-11-30: 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화 — 과거 주 자동 재계산(최근 8주 점검 결과 변하는 주는 없었음, 그 이전 주는 세트별 RIR 기록이 없어 영향 없음)
 const WEEKLY_SCORE_START_ = '2026-09-28';                      // 이 주(월요일)부터 계산
 const WEEKLY_SCORE_SKIP_ = {'2026-10-12': '장염 회복주 — 점수 산출 안 함(참고값만)'}; // 정희님이 확정한 질병·회복주
-const WS_KCAL_LOW_ = 1900, WS_KCAL_HIGH_ = 2200, WS_KCAL_ZERO_GAP_ = 300, WS_PROTEIN_MIN_ = 120;
+const WS_KCAL_LOW_ = 1900, WS_KCAL_HIGH_ = 2200, WS_KCAL_ZERO_GAP_ = 300; // 단백질 하한은 proteinRuleFor_(weekStart).low (2026-12-21 시작 주부터 140g, 그 전 120g)
 function wsDate_(v){ return String(v || '').slice(0, 10); }
 /** 그 날짜가 속한 주(월~일)의 칼로리 목표: 기본 2,050 + 운동 가산(합계 2,300 초과분×0.6÷7). 운동 칼로리는 Workouts 시트 calories(채택값) 합계 */
 function kcalWeekTargetFrom_(allWorkouts, date){
@@ -1907,7 +1918,8 @@ function computeWeeklyScore_(weekStart, allWorkouts, allMeals, today){
   const gymCapped = Math.min(gymN, 2);
   const sN = gymCapped + (gymCapped < 2 ? Math.min(home.tier, 2 - gymCapped) : 0);
   const cN = Object.keys(cDays).length;
-  const pN = days.filter(d => byDay[d].prot >= WS_PROTEIN_MIN_).length, rN = days.length;
+  const pLow_ = proteinRuleFor_(weekStart).low; // 2026-12-21: 주 시작일 기준(월요일 시작이라 주 안은 한 기준)
+  const pN = days.filter(d => byDay[d].prot >= pLow_).length, rN = days.length;
   const kt = kcalWeekTargetFrom_(allWorkouts, weekStart);
   const gap = avgKcal < kt.low ? kt.low - avgKcal : (avgKcal > kt.high ? avgKcal - kt.high : 0);
   const parts = {
@@ -2301,7 +2313,8 @@ function notifyImmediate_(ss, data){
 
       const kt_ = kcalWeekTargetOn_(ss, date);
       msg += `\n· 칼로리는 하루가 아니라 이번 주 평균 ${kt_.mid.toLocaleString()}kcal(${kt_.low.toLocaleString()}~${kt_.high.toLocaleString()}, 운동 가산 +${kt_.add})로 봐요 — 오늘 누적 ${totalCal}kcal`;
-      msg += `\n· 단백질 목표 ${PROTEIN_TARGET_RANGE_[0]}~${PROTEIN_TARGET_RANGE_[1]}g (${formatDelta_(totalProt, PROTEIN_TARGET_RANGE_[0], PROTEIN_TARGET_RANGE_[1])})`;
+      const pr_ = proteinRuleFor_(date);
+      msg += `\n· 단백질 목표 ${pr_.targetLow}~${pr_.targetHigh}g (${formatDelta_(totalProt, pr_.targetLow, pr_.targetHigh)})`;
 
 
 
@@ -2373,8 +2386,9 @@ function sendEveningDigest(){
     const totalCarb = round1_(meals.reduce((s,m) => s + (Number(m.carbs) || 0), 0));
     const totalFat_ = mealsFatTotal_(meals); // 2026-11-20: items[].fat 전부 있을 때만 합산, 아니면 null(미기록)
 
-    const protDelta = formatDelta_(totalProt, PROTEIN_TARGET_RANGE_[0], PROTEIN_TARGET_RANGE_[1]);
-    const protScoreOk_ = totalProt >= WS_PROTEIN_MIN_;
+    const pr_ = proteinRuleFor_(today);
+    const protDelta = formatDelta_(totalProt, pr_.targetLow, pr_.targetHigh);
+    const protScoreOk_ = totalProt >= pr_.low;
 
     // [2026-11-07] 하루 목표 요약은 단백질만(칼로리는 주 평균, 탄수 목표 폐지)
     summaryLine = `✨ 오늘 단백질 ${protDelta === '범위내' ? '목표 달성' : goalStatusLabel_(protDelta)}\n\n`;
@@ -2383,7 +2397,7 @@ function sendEveningDigest(){
     const kt_ = kcalWeekTargetOn_(ss, today);
     mealSection += `\n· 이번 주 운동 합계 ${kt_.eat.toLocaleString()}kcal → 가산 +${kt_.add} → 이번 주 목표 ${kt_.mid.toLocaleString()}kcal(밴드 ${kt_.low.toLocaleString()}~${kt_.high.toLocaleString()})`;
     mealSection += `\n· 오늘 섭취 ${totalCal}kcal` + (wsRes_ ? ` / 이번 주 평균 ${wsRes_.counts.avgKcal.toLocaleString()}kcal(오늘 제외, 기록 ${wsRes_.counts.recordDays}일)` : '');
-    mealSection += `\n· 단백질: 목표 ${PROTEIN_TARGET_RANGE_[0]}~${PROTEIN_TARGET_RANGE_[1]}g(${protDelta}) · 점수 기준 ${WS_PROTEIN_MIN_}g 이상(${protScoreOk_ ? '충족' : '미충족'})`;
+    mealSection += `\n· 단백질: 목표 ${pr_.targetLow}~${pr_.targetHigh}g(${protDelta}) · 점수 기준 ${pr_.low}g 이상(${protScoreOk_ ? '충족' : '미충족'})`;
   } else {
     mealSection = `🍽 식단 기록 없음`;
   }
@@ -2973,8 +2987,9 @@ function checkDailyReminders(){
         } else if(avgCal < targetLow-150 && shouldAlertOncePerDay_('calorieUnderAvg', today)){
           sendTelegramMessage_(`⚠️ <b>최근 섭취 칼로리가 너무 낮아요</b>\n목표 ${targetLow}~${targetHigh}kcal인데, 최근 정상섭취 ${recent5.length}끼 평균 ${Math.round(avgCal)}kcal예요. 과도한 저칼로리는 근손실·대사저하 위험이 있어요.`);
         }
-        if(avgProtein < PROTEIN_TARGET_RANGE_[0] && shouldAlertOncePerDay_('proteinUnderAvg', today)){
-          sendTelegramMessage_(`⚠️ <b>최근 단백질 섭취가 목표에 못 미쳐요</b>\n목표 ${PROTEIN_TARGET_RANGE_[0]}~${PROTEIN_TARGET_RANGE_[1]}g인데, 최근 정상섭취 ${recent5.length}끼 평균 ${Math.round(avgProtein)}g예요.`);
+        const prT_ = proteinRuleFor_(today), avgProtLow_ = recent5.reduce((s,m)=>s+proteinRuleFor_(m.date).targetLow,0)/recent5.length; // 2026-12-21: 끼니 날짜별 하한의 평균과 비교
+        if(avgProtein < avgProtLow_ && shouldAlertOncePerDay_('proteinUnderAvg', today)){
+          sendTelegramMessage_(`⚠️ <b>최근 단백질 섭취가 목표에 못 미쳐요</b>\n목표 ${prT_.targetLow}~${prT_.targetHigh}g인데, 최근 정상섭취 ${recent5.length}끼 평균 ${Math.round(avgProtein)}g예요.`);
         }
       }
     }
@@ -4639,7 +4654,7 @@ const INS_WW_ITEMS_ = [
   ['steps', '걸음 수', true, '보', 0, '많이 걸은 주'],
   ['strength', '근력', true, '회', 1, '근력을 많이 한 주'],
   ['cardio', '인정 유산소', true, '일', 1, '유산소를 많이 한 주'],
-  ['protein', '단백질 120g 이상', true, '일', 1, '단백질을 잘 챙긴 주'],
+  ['protein', '단백질 기준 이상(하한 120→140g)', true, '일', 1, '단백질을 잘 챙긴 주'],
   ['kcal', '평균 섭취', false, 'kcal', 0, '적게 먹은 주'],
 ];
 /** 나에게 효과 있었던 것: 주별 표 + 항목별 '좋은 주 절반 vs 나머지' 비교. */

@@ -29,12 +29,12 @@ const M = [
 /* 손계산(기준: 2026-11-30 규칙)
    근력: PT 1일(헬스장·PT 1회) + 홈트 3세트×2일=6세트·2일 → 0.5회 ⇒ 1.5회 → 1.5/2×30 = 22.5
    유산소: 인클라인 40분 ✓, 사이클 30분 ✓, 걷기 30분·1.5km(3km/h<4.0) ✗ ⇒ 2회 → 2/3×20 = 13.33 → 13.3
-   단백질: 120g 이상 4일(130·125·140·120) → 4/5×20 = 16
+   단백질: 2026-12-21 시작 주부터 하한 140g → 140g 이상 1일(130·125·100·140·120·90 중 140) → 1/5×20 = 4  (옛 기준 120g이면 4일 16점 — ⑩에서 따로 확인)
    기록: 6일 → 6/6×10 = 10
    칼로리: 운동 합계 800+900+700+300+150+150 = 3,000 → 가산 round((3000−2300)×0.6/7) = 60 → 목표 2,110(1,960~2,260)
            평균 (1800+1900+1800+1900+1850+1850)/6 = 1,850 → 부족 110 → 20×(1−110/300) = 12.67 → 12.7
-   합계 22.5+13.3+16+10+12.7 = 74.5 */
-const EXPECT_WEEK = { score: 74.5, parts: { strength: 22.5, cardio: 13.3, protein: 16, record: 10, calories: 12.7 }, strengthDays: 1.5, cardioDays: 2, avgKcal: 1850, kcalTarget: 2110 };
+   합계 22.5+13.3+4+10+12.7 = 62.5 */
+const EXPECT_WEEK = { score: 62.5, parts: { strength: 22.5, cardio: 13.3, protein: 4, record: 10, calories: 12.7 }, strengthDays: 1.5, cardioDays: 2, avgKcal: 1850, kcalTarget: 2110 };
 
 // 홈트 단계(하루 유효 세트 수 목록 → 근력 인정 회수). 2026-11-30 결정 기록의 검증 사례 그대로.
 const HOME_CASES = [
@@ -324,5 +324,24 @@ const chk = await withApp('index.html', page => page.evaluate(() => {
   return [n && n.date, n && n.days, inCheckWindow_('2027-05-22'), inCheckWindow_('2027-05-23'), CHECK_DATES_[0], p.muscle === last[1] && p.fat === last[2]];
 }));
 add('월 점검일 계속(3/21 → 4/20 · 30일 · 5/22 점검 기간 · 5/23 아님 · 첫 날 · 계획선 끝 유지)', ['2027-04-20', 30, true, false, '2026-11-20', true], chk);
+
+// ⑩ 2026-12-21: 단백질 기준은 날짜로 나눈다 — 주 시작일이 2026-12-21 미만이면 확정·잠정 상관없이 옛 기준(하한 120g), 이상이면 하한 140g.
+//    손계산: 주 7일 모두 2,000kcal, 단백질은 시험하는 하루만 바꿈(나머지 100g). 하한을 넘는 날은 그 하루뿐 → 1/5×20 = 4, 못 넘으면 0.
+//    12/20(일, 옛 주 마지막 날): 119 ✗ · 120 ✓ · 139 ✓ · 140 ✓  /  12/21(월, 새 주 첫 날): 119 ✗ · 139 ✗ · 140 ✓. 12/14 주는 오늘이 12/20이라 '잠정'이어도 옛 기준.
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const wk7 = (start, idx, v) => dayList(start, addDays(start, 6)).map((d, i) => ({ date: d, calories: 2000, protein: i === idx ? v : 100 })); // idx번째 날만 단백질 v
+const prot = (start, idx, v, today) => { const x = gas.computeWeeklyScore_(start, [], wk7(start, idx, v), today); return x && [x.parts.protein, x.counts.proteinDays, x.status]; };
+add('단백질 12/20(옛 주) 119g → 못 넘음', [0, 0, '잠정'], prot('2026-12-14', 6, 119, '2026-12-20'));
+add('단백질 12/20(옛 주) 120g → 넘음(옛 하한 120)', [4, 1, '잠정'], prot('2026-12-14', 6, 120, '2026-12-20'));
+add('단백질 12/20(옛 주) 139g → 넘음(잠정이어도 옛 기준)', [4, 1, '잠정'], prot('2026-12-14', 6, 139, '2026-12-20'));
+add('단백질 12/20(옛 주) 140g → 넘음', [4, 1, '확정'], prot('2026-12-14', 6, 140, '2026-12-28'));
+add('단백질 12/21(새 주 첫날 단독) 139g → 못 넘음', [0, 0], (a => a && a.slice(0, 2))(prot('2026-12-21', 0, 139, '2026-12-30')));
+add('단백질 12/21(새 주) 140g → 넘음', [4, 1], (a => a && a.slice(0, 2))(prot('2026-12-21', 0, 140, '2026-12-30')));
+const wkOld = gas.computeWeeklyScore_('2026-12-14', [], wk7('2026-12-14', 6, 125).map(m => (m.date === '2026-12-20' ? m : { ...m, protein: 121 })), '2026-12-28');
+add('단백질 옛 주 121·125g ×7일 → 7일 모두 넘어 5일 상한 만점 20', [20, 7], wkOld && [wkOld.parts.protein, wkOld.counts.proteinDays]);
+const rules = await withApp('index.html', page => page.evaluate(() => ['2026-12-20', '2026-12-21', '2027-01-04', '2026-09-28'].map(d => { const r = proteinRuleFor_(d); return [r.low, r.targetLow, r.targetHigh]; })));
+const srv = ['2026-12-20', '2026-12-21', '2027-01-04', '2026-09-28'].map(d => { const r = gas.proteinRuleFor_(d); return [r.low, r.targetLow, r.targetHigh]; });
+add('단백질 기준 함수 서버 (12/20 옛 · 12/21 새 · 1/4 새 · 9/28 옛)', [[120, 130, 160], [140, 140, 160], [140, 140, 160], [120, 130, 160]], srv);
+add('단백질 기준 함수 앱 = 서버', srv, rules);
 
 report(results);
