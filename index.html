@@ -500,9 +500,9 @@ textarea.ai-textarea:focus{outline:none; border-color:var(--c-gauge-from);}
 .tg-big{font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px;}
 .tg-eq{font-size:12px; color:var(--text-dim); margin:2px 0 8px;}
 .tg-eq b{color:var(--text);}
-.tg-row{display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center; font-size:12.5px; margin-top:7px;}
+.tg-row{display:grid; grid-template-columns:auto minmax(48px,1fr) minmax(0,auto); gap:8px; align-items:center; font-size:12.5px; margin-top:7px;}
 .tg-row .rm-bar{margin:0;}
-.tg-n{font-family:var(--font-mono); font-size:12px; color:var(--text-dim); white-space:nowrap;}
+.tg-n{font-family:var(--font-mono); font-size:12px; color:var(--text-dim); min-width:0; text-align:right; word-break:keep-all; overflow-wrap:anywhere;}
 .tg-n b{color:var(--text);}
 .special-chip-row{display:flex; gap:6px; flex-wrap:wrap;}
 .special-chip{font-size:12px; font-weight:600; padding:6px 12px; border-radius:var(--radius-pill); border:1px solid var(--border); background:var(--panel); color:var(--text-dim); cursor:pointer;}
@@ -611,7 +611,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-21-a (단백질 목표 140~160g·점수 하한 140g — 12/21 시작 주부터, 그 전 주는 옛 기준 그대로. 짝: Code.gs 2026-12-21a)';
+const APP_BUILD_VERSION = '2026-12-21-b (전체 점검 수정 + 워치 수신 끊김 알림. 짝: Code.gs 2026-12-21b)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -959,6 +959,19 @@ function parseSteps(text){
 // 표현이 바뀔 때마다(새 문구, 키워드 누락 등) 또 놓칠 수 있는 구조적 한계가 있었음.
 // 이제 워크아웃 모달의 별도 입력칸(w.treadmillSteps)에 명시적으로 적은 값을 최우선으로 쓰고,
 // 그 값이 없는 과거 기록에 한해서만 기존 텍스트 파싱을 fallback으로 사용한다.
+/* 2026-12-21-b: 워치 수신이 끊겨 하루가 끝나기 전 값에서 멈춘 날 — 서버가 준 값과 저장된 걸음이 같을 때만(채팅·앱에서 고친 값은 제외하지 않음). */
+function isStepsPartial_(s){
+  const p = state.watch && state.watch.partialSteps;
+  return !!(p && s && p[s.date] !== undefined && Number(s.steps) === Number(p[s.date]));
+}
+/* 마지막 동기화 때 기준 12시간 넘게 못 받았으면 대시보드에 한 줄. 정상이면 빈 문자열. */
+function watchStaleLine_(){
+  const w = state.watch; if(!w || !w.lastRecv) return '';
+  const last = Date.parse(w.lastRecv), at = Date.parse(w.at || '');
+  if(!last || !at || at - last <= 12*3600000) return '';
+  const d = new Date(last), p2 = n => String(n).padStart(2,'0');
+  return `<div class="p-dim warn-text" style="font-size:12px; margin-bottom:10px;">⌚ 워치 마지막 수신 ${d.getMonth()+1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}</div>`;
+}
 function computeStepBreakdown(stepRec, workouts){
   const dayWorkouts = workouts.filter(w => w.date === stepRec.date);
   let treadmillSteps = 0;
@@ -1257,27 +1270,26 @@ function computeGoalDriftInsight(){
   const recent = maRows.slice(-14);
   const n = recent.length;
   const ys = recent.map(r=>r.fatPctMA);
-  const xs = ys.map((_,i)=>i);
+  const xs = recent.map(r=>insightDaysBetween_(recent[0].date, r.date)); // 2026-12-21-b: 측정 순번이 아니라 실제 날짜 간격
   const xMean = xs.reduce((a,b)=>a+b,0)/n;
   const yMean = ys.reduce((a,b)=>a+b,0)/n;
   let num=0, den=0;
   for(let i=0;i<n;i++){ num += (xs[i]-xMean)*(ys[i]-yMean); den += (xs[i]-xMean)*(xs[i]-xMean); }
-  const slopePerPoint = den!==0 ? num/den : 0; // 측정 1회당 %p 변화(대략 1일 간격) — 음수면 감소(개선) 중
+  const slopePerDay = den!==0 ? num/den : 0; // %p/일 — 양수면 오르는 중
+  const weekly = slopePerDay*7, weeklyTxt = `${weekly>0?'+':''}${fmt(weekly,2)}%p`;
 
   const currentFat = ys[ys.length-1];
-  const nextGoal = FAT_GOALS.find(g => currentFat > g.pct);
-  if(!nextGoal){
-    const lastGoal = FAT_GOALS[FAT_GOALS.length-1];
-    return {tone:'good', title:'등록된 목표 체지방률 모두 달성', detail:`현재 7일 평균 체지방률 ${fmt(currentFat,1)}%로 마지막 목표(${lastGoal.label} ${lastGoal.pct}%)를 달성했어요. 설정탭에서 새 목표를 추가해보세요.`};
+  const target = NEW_GOAL.fatPctHi; // 2026-12-21-b: 현재 목표(16~17%) — 폐지된 20%·18% 목표는 쓰지 않음
+  if(currentFat <= target){
+    return {tone:'good', title:`목표 체지방률(${NEW_GOAL.fatPctLo}~${target}%) 안`, detail:`현재 7일 평균 체지방률 ${fmt(currentFat,1)}%예요.`};
   }
-  if(slopePerPoint >= -0.005){
-    return {tone:'warn', title:'체지방률 추세 정체 — 목표·전략 재검토 권장', detail:`최근 14회 측정 기준 체지방률 추세가 거의 평평해요(주당 ${fmt(-slopePerPoint*7,2)}%p). 현재 페이스로는 ${nextGoal.label}(${nextGoal.pct}%) 도달 시점을 예측하기 어려워요 — 칼로리·운동 강도 재검토를 권장해요.`};
+  if(slopePerDay >= -0.005){
+    return {tone:'warn', title:'체지방률 추세 정체 — 목표·전략 재검토 권장', detail:`최근 14회 측정 기준 체지방률 추세가 내려가지 않고 있어요(주당 ${weeklyTxt}). 현재 페이스로는 목표 ${target}% 도달 시점을 예측하기 어려워요 — 칼로리·운동 강도 재검토를 권장해요.`};
   }
-  const remain = currentFat - nextGoal.pct;
-  const daysToGoal = Math.round(remain / (-slopePerPoint));
-  const weeksToGoal = Math.max(0, Math.round(daysToGoal/7));
-  return {tone:'neutral', title:`${nextGoal.label}(${nextGoal.pct}%) 도달까지 약 ${weeksToGoal}주 예상`, detail:`최근 14회 추세(주당 ${fmt(-slopePerPoint*7,2)}%p 감소) 기준 단순 추정치예요. 실제 페이스는 수분상태·특이일 등으로 흔들릴 수 있어요. 도달이 임박하면(2주 이내) 다음 목표를 미리 설정해두는 걸 권장해요.`};
+  const weeksToGoal = Math.max(0, Math.round((currentFat - target) / -weekly));
+  return {tone:'neutral', title:`목표 ${target}% 도달까지 약 ${weeksToGoal}주 예상`, detail:`최근 14회 추세(주당 ${weeklyTxt}) 기준 단순 추정치예요. 실제 페이스는 수분상태·특이일 등으로 흔들릴 수 있어요.`};
 }
+
 
 // 2026-08-20 수정: 비교 기준(PR)을 전체 통합 PR → "그날 훈련한 부위 그룹의 PR"로 교체.
 // 근거: 정희님 확정(2026-08-20) — 등급 구간(A/B/C의 g 범위값)과 "볼륨≥PR의 40%면 C등급" 규칙
@@ -1448,7 +1460,7 @@ function computeWorkoutInsights(workouts){
 
   // 6) NEAT(걸음수) 추세 — 트레드밀 걸음 제외한 순수 일상활동
   if(state.steps && state.steps.length){
-    const breakdowns = state.steps.map(s => ({...s, ...computeStepBreakdown(s, workouts)}));
+    const breakdowns = state.steps.filter(s=>!isStepsPartial_(s)).map(s => ({...s, ...computeStepBreakdown(s, workouts)}));
     const recentN = breakdowns.filter(b=>last14.includes(b.date));
     const prior14 = daysAgoList(28).filter(d=>!last14.includes(d));
     const priorN = breakdowns.filter(b=>prior14.includes(b.date));
@@ -1510,7 +1522,7 @@ const SEED_FAVORITES = [
 // 않기 때문. 이미 적용된 과거 마이그레이션을 지금 되돌릴 이유는 없어 그대로 두지만, **앞으로
 // 스키마를 또 바꿀 일이 생기면 키 이름을 바꾸는 이 방식 대신 아래 DATA_PATCHES(선언형 마이그레이션
 // 시스템, 기존 데이터를 그대로 보정하고 적용 여부를 로그로 확인 가능)를 우선 사용할 것.**
-const LS_KEYS = {inbody:'brc_inbody_v5', workout:'brc_workout_v6', meal:'brc_meal_v4', steps:'brc_steps_v2', waist:'brc_waist_v1', ainote:'brc_ainote_v3', reportnote:'brc_reportnote_v1', cloudurl:'brc_cloudurl_v3', lastupdate:'brc_lastupdate_v3', lastautosync:'brc_lastautosync_v1', mounjaroDoses:'brc_mounjaro_v1', sideEffects:'brc_sideeffects_v1', favorites:'brc_favorites_v1', theme:'brc_theme_v1', notif:'brc_notif_v1', goals:'brc_goals_v1', reportHistory:'brc_reporthistory_v1', deletedIds:'brc_deletedids_v1', backupHistory:'brc_backuphistory_v1', pushSizeMeta:'brc_pushsizemeta_v2', favoritesUpdatedAt:'brc_favorites_updatedat_v1', lastPushHash:'brc_lastpushhash_v1', dailyScores:'brc_dailyscores_v1', weeklyScores:'brc_weeklyscores_v1', insights:'brc_insights_v1'}; // 2026-10-02-b: pushSizeMeta v2(운동 키 형식 변경 — v1 서명은 형식이 달라 비교 불가라 버림), lastPushHash 신규
+const LS_KEYS = {watch:'brc_watch_v1', inbody:'brc_inbody_v5', workout:'brc_workout_v6', meal:'brc_meal_v4', steps:'brc_steps_v2', waist:'brc_waist_v1', ainote:'brc_ainote_v3', reportnote:'brc_reportnote_v1', cloudurl:'brc_cloudurl_v3', lastupdate:'brc_lastupdate_v3', lastautosync:'brc_lastautosync_v1', mounjaroDoses:'brc_mounjaro_v1', sideEffects:'brc_sideeffects_v1', favorites:'brc_favorites_v1', theme:'brc_theme_v1', notif:'brc_notif_v1', goals:'brc_goals_v1', reportHistory:'brc_reporthistory_v1', deletedIds:'brc_deletedids_v1', backupHistory:'brc_backuphistory_v1', pushSizeMeta:'brc_pushsizemeta_v2', favoritesUpdatedAt:'brc_favorites_updatedat_v1', lastPushHash:'brc_lastpushhash_v1', dailyScores:'brc_dailyscores_v1', weeklyScores:'brc_weeklyscores_v1', insights:'brc_insights_v1'}; // 2026-10-02-b: pushSizeMeta v2(운동 키 형식 변경 — v1 서명은 형식이 달라 비교 불가라 버림), lastPushHash 신규
 /* ============================================================
    선언형 데이터 패치 시스템 (v1) — 2026-09-19 추가(머니트레일 벤치마킹)
    ============================================================
@@ -1847,6 +1859,8 @@ let state = {
   weeklyScores: loadArr(LS_KEYS.weeklyScores, []),
   // 2026-12-09-a: 월 점검 숫자(실제 소비 칼로리·효과 분석)·밤별 수면 요약 — 서버 Meta 값을 받아 표시만(계산·보내기 없음)
   insights: loadArr(LS_KEYS.insights, null),
+  // 2026-12-21-b: 워치 마지막 수신 시각·집계 중단 날짜(서버 watch) — 표시·걸음 평균용
+  watch: loadArr(LS_KEYS.watch, null),
   // 2026-09-19 추가(머니트레일 벤치마킹): 삭제 동기화(tombstone) — 카테고리별 {키: 삭제시각(ISO)}.
   // markDeleted_/unmarkDeleted_/applyTombstones_ 참고.
   deletedIds: loadArr(LS_KEYS.deletedIds, {inbody:{}, workouts:{}, meals:{}, steps:{}, waist:{}, sideEffects:{}}),
@@ -1939,6 +1953,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-21-b','전체 점검 수정: 워치 수신이 12시간 넘게 끊기면 알림·대시보드 한 줄, 끊긴 날 걸음은 "집계 중단"으로 7일 평균에서 제외 · 체지방률 추세 부호 바로잡기(실제 날짜 간격, 목표 17%) · 섭취 판정은 주 평균(질병일만 제외) · 칼로리 준수에 하한 반영 · "체중 정체" 항목 삭제 · 골격근 보존 비율은 최근 7번 평균 · 아침 9시 알림은 기록 공백만 · 좁은 화면 넘침·다크 입력칸 수정. 짝: Code.gs 2026-12-21b'],
   ['2026-12-21-a','단백질 목표를 130~160g에서 140~160g으로, 점수 체크 하한을 120g에서 140g으로 올림(정희님 결정). 날짜 기준이라 12/21 이후 날짜·주에만 적용되고 그 전 점수·표시는 그대로예요(Code.gs 2026-12-21a와 짝).'],
   ['2026-12-11-a','월 점검일 표가 2027-03-20에서 끝나 그 뒤로 이번 주 목표 카드의 점검 신호등·"다음 점검까지" 안내가 사라지던 것 — 매월 20일을 올해+2년까지 자동으로 만들게 바꿈(앱 3종 점검, 정희님 "둘다 진행"). 계획선은 2027-03-09 마지막 점을 유지 목표로 계속 비교. 서버 변경 없음.'],
   ['2026-12-09-a','워치 데이터 활용 3종(정희님 요청서, 답 "1가 2가 3그대로") — ① 월 점검 칸에 "실제 소비 칼로리" 한 줄(최근 28일 식단 평균과 몸 변화로 거꾸로 계산, 범위로 표시, 지금 목표와 차이만 보여 주고 목표는 안 바꿈, 식단 20일·인바디 12회 미만이면 다음 달) ② 그 아래 접힌 "나에게 효과 있었던 것"(수면·수면 중 최저 심박·술자리·근력·유산소·단백질·섭취, 걸음은 2027-01-05부터 — 8주 전엔 쌓는 중) ③ 이번 주 목표 카드 머리에 조건이 다 맞는 날만 "💪 오늘 근력 추천"(밤 14개 쌓이기 전엔 안 보임) ④ 설정 탭 "월 점검 숫자 지금 계산" 버튼. 계산은 서버(Code.gs 2026-12-09c)가 Meta에 적고 앱·월 점검이 같은 값을 읽음. 점수·기존 기록·알림 변경 없음'],
@@ -3610,7 +3625,7 @@ function render(){
       }
     }
   }catch(e){ console.error('리마인더 체크 실패', e); }
-  app.innerHTML = HEADER_TEMPLATE() + `<main>${reminderHtml}${tabHtml}</main>` + appVerFooterHtml_();
+  app.innerHTML = HEADER_TEMPLATE() + `<main>${state.tab==='dashboard' ? watchStaleLine_() : ''}${reminderHtml}${tabHtml}</main>` + appVerFooterHtml_();
   // 2026-10-05-e 수정: 수정/입력 팝업은 앱 화면(#app) 바깥(<body>)에 따로 붙는데, 위 app.innerHTML 교체로는 지워지지 않아
   // ✕·저장(둘 다 closeModal→render 호출)을 눌러도 팝업이 그대로 남던 문제(2026-10-05 정희님 제보). 다시 그리기 전에 남은 팝업을 모두 지운다.
   // 같은 이유로 자동 동기화 등으로 render가 불릴 때마다 팝업이 겹겹이 쌓이던 것도 함께 해결.
@@ -3871,25 +3886,29 @@ function computeMuscleAssessment(startRec, endRec){
   if(!startRec || !endRec || !(typeof endRec.muscle==='number' && endRec.muscle>0) || !(typeof startRec.muscle==='number' && startRec.muscle>0)){
     return {muscleLoss:0, weightLoss:0, ratio:null, tone:'neutral', label:'데이터 부족', reliable:true, reliabilityNote:''};
   }
-  const muscleLoss = startRec.muscle - endRec.muscle; // 양수 = 감소
-  const weightLoss = startRec.weight - endRec.weight; // 양수 = 감소
+  // 2026-12-21-b: 서버 computeMuscleLossRatio_와 같이 현재 값은 최근 7번 평균(제외 확정일 제외), 시작은 시작일 실측값
+  const win = sortedInbody().filter(r => r.date <= endRec.date && r.weight!=null && r.weight!=='').slice(-7);
+  const avg_ = k => { const v = win.map(r=>r[k]).filter(x=>x!=null && x!=='' && !isNaN(Number(x))).map(Number); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : endRec[k]; };
+  const endMuscle = avg_('muscle'), endWeight = avg_('weight');
+  const muscleLoss = startRec.muscle - endMuscle; // 양수 = 감소
+  const weightLoss = startRec.weight - endWeight; // 양수 = 감소
   const muscleLossPct = (muscleLoss/startRec.muscle)*100;
   const weightLossPct = (weightLoss/startRec.weight)*100;
   const BENCHMARK = 0.51; // SURMOUNT-1 DEXA 실측 비율 (제지방량 기준 상한선)
   const reliability = assessMuscleReliability(endRec);
 
   if(muscleLoss <= 0){
-    return {muscleLoss, weightLoss, muscleLossPct, weightLossPct, ratio:0, tone:'good', label:'골격근 유지/증가', ...reliability};
+    return {muscleLoss, weightLoss, muscleLossPct, weightLossPct, endMuscle, endWeight, ratio:0, tone:'good', label:'골격근 유지/증가', ...reliability};
   }
   if(weightLossPct <= 0.3){
-    return {muscleLoss, weightLoss, muscleLossPct, weightLossPct, ratio:null, tone:'warn', label:'체중 변화 없이 골격근만 감소', ...reliability};
+    return {muscleLoss, weightLoss, muscleLossPct, weightLossPct, endMuscle, endWeight, ratio:null, tone:'warn', label:'체중 변화 없이 골격근만 감소', ...reliability};
   }
   const ratio = muscleLossPct/weightLossPct;
   let tone, label;
   if(ratio <= BENCHMARK*0.6){ tone='good'; label='임상 기준보다 우수'; }
   else if(ratio <= BENCHMARK){ tone='neutral'; label='임상 기준 범위 내'; }
   else { tone='warn'; label='임상 기준보다 근손실 비중 높음'; }
-  return {muscleLoss, weightLoss, muscleLossPct, weightLossPct, ratio, tone, label, benchmark:BENCHMARK, ...reliability};
+  return {muscleLoss, weightLoss, muscleLossPct, weightLossPct, endMuscle, endWeight, ratio, tone, label, benchmark:BENCHMARK, ...reliability};
 }
 
 /* ---------- 인사이트 계산 ---------- */
@@ -3928,7 +3947,7 @@ function computeInsights(){
     {icon:'target', label:'체지방률 (목표 16~17%)', value: (goalBodyMA7_() ? fmt(goalBodyMA7_().fatPct,2)+'%' : '—'), sub: '최근 7번 평균 기준 · 체중 69~70kg 유지하며 골격근이 오르면 함께 내려가요', tone:'neutral'},
     {icon:'down', label:'누적 체중 변화', value:`${fmt(weightLoss)}kg`, sub:`${first.date.slice(5)} ${fmt(first.weight)}kg → ${last.date.slice(5)} ${fmt(last.weight)}kg`, tone:'good'},
     {icon:'down', label:'누적 체지방량 변화', value:`${fmt(fatMassLoss)}kg`, sub:`${fmt(first.fat)}kg → ${fmt(lastBC.fat)}kg${lastBC.date!==last.date?` (${lastBC.date} 기준, 최신 체성분 실측일)`:''}`, tone:'good'},
-    {icon:'dumbbell', label:'체중감량 대비 골격근 보존', value: muscleAssess.muscleLoss<=0 ? '유지/증가' : `비율 ${fmt(muscleAssess.ratio,2)}`, sub: muscleAssess.muscleLoss<=0 ? `골격근 ${fmt(lastBC.muscle)}kg — 감소 없음` : `골격근 -${fmt(muscleAssess.muscleLossPct,1)}% / 체중 -${fmt(muscleAssess.weightLossPct,1)}% · ${muscleAssess.label}(SURMOUNT-1 DEXA 실측 비율 0.51 기준)`, tone: muscleAssess.tone},
+    {icon:'dumbbell', label:'체중감량 대비 골격근 보존', value: muscleAssess.muscleLoss<=0 ? '유지/증가' : `비율 ${fmt(muscleAssess.ratio,2)}`, sub: muscleAssess.muscleLoss<=0 ? `골격근 ${fmt(muscleAssess.endMuscle,2)}kg(최근 7번 평균) — 감소 없음` : `골격근 -${fmt(muscleAssess.muscleLossPct,1)}% / 체중 -${fmt(muscleAssess.weightLossPct,1)}% · ${muscleAssess.label}(SURMOUNT-1 DEXA 실측 비율 0.51 기준)`, tone: muscleAssess.tone},
     {icon: maTrendDelta<=0?'down':'up', label:'최근 7일 체지방률 추세', value:`${maTrendDelta>=0?'+':''}${fmt(maTrendDelta,2)}%p`, sub:'이동평균 기준 (일일 노이즈 제외)', tone: maTrendDelta<=0?'good':'warn'},
     {icon:'award', label:'역대 최저 체중', value:`${fmt(minWeightEntry.weight)}kg`, sub:`${minWeightEntry.date}${isNewWeightRecord?' · 오늘 신기록 🏆':''}`, tone: isNewWeightRecord?'good':'neutral'},
     {icon:'award', label:'역대 최저 체지방률', value:`${fmt(minFatPctEntry.fatPct)}%`, sub:`${minFatPctEntry.date}${isNewFatPctRecord?' · 오늘 신기록 🏆':''}`, tone: isNewFatPctRecord?'good':'neutral'},
@@ -3970,21 +3989,37 @@ function insightIsSpecialMeal_(m){
 }
 function insightDaysBetween_(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00'))/86400000); }
 
+/* 2026-12-21-b: 질병·회복일만 뺀다(음주·과식일은 포함). 옛 기록(특이일 칸 없음)은 메모의 질병 단어로 판단. */
+function insightIsIllnessMeal_(m){
+  if(m.specialDayType) return m.specialDayType === 'illness';
+  return /설사|컨디션난조|몸살|장염|병원|속탈|메스꺼움|구토|식중독|감기|검진|금식|장정결|시술/.test(m.note||'');
+}
+/* 주간 점수와 같은 '주 평균'(월~일, 오늘 제외, 날짜별 합계)으로 판정. 이번 주 확정 일수가 모자라면 지난주. */
 function computeNutritionInsightV2_(ib, meals){
   const last = ib[ib.length-1];
   if(!last || !last.bmr || !meals || !meals.length) return null;
-  const today = todayISO();
-  const days = daysAgoList(8).filter(d => d !== today);          // 어제부터 7일(오늘 제외)
-  const rows = meals.filter(m => days.includes(m.date) && Number(m.calories) > 0);
-  const normal = rows.filter(m => !insightIsSpecialMeal_(m));
+  const today = todayISO(), mon = isoWeekKey(today);
+  const weekData = start => {
+    const end = pullAddDays_(start, 6), byDay = {}, ill = {};
+    meals.forEach(m => {
+      if(!(m.date >= start && m.date <= end && m.date < today) || !(Number(m.calories) > 0)) return;
+      if(insightIsIllnessMeal_(m)){ ill[m.date] = 1; return; }
+      const d = byDay[m.date] || (byDay[m.date] = {date:m.date, calories:0, protein:0});
+      d.calories += Number(m.calories); d.protein += Number(m.protein) || 0;
+    });
+    return {start, days: Object.values(byDay), skipped: Object.keys(ill).length};
+  };
+  let wk = weekData(mon), label = '이번 주';
+  if(wk.days.length < INSIGHT_CFG_.mealMinDays){ wk = weekData(pullAddDays_(mon, -7)); label = '지난주'; }
+  const normal = wk.days;
   if(normal.length < INSIGHT_CFG_.mealMinDays) return null;
-  const _kt = kcalWeekTarget_(); const targetLow = _kt.low, targetHigh = _kt.high; // 2026-11-07: 주 평균 목표 밴드(운동 가산 포함)
+  const _kt = kcalWeekTarget_(wk.start); const targetLow = _kt.low, targetHigh = _kt.high; // 그 주 목표 밴드(운동 가산 포함)
   const calErr = calorieErrorKcal_();
-  const avg = normal.reduce((s,m)=>s+Number(m.calories),0)/normal.length;
-  const pMin = proteinRuleFor_(todayISO()).targetLow; // 안내 문구용(오늘 기준)
-  const pOk = normal.filter(m => Number(m.protein) >= proteinRuleFor_(m.date).targetLow).length; // 날짜별 기준
-  const over = normal.filter(m => Number(m.calories) > INSIGHT_CFG_.calOverLimit).length;
-  // 2026-10-26(C안): 7일 평균 판정 — 목표와의 차이가 추정 오차 안이면 이탈로 보지 않는다(기존 여유 150kcal보다 오차가 크면 오차를 쓴다).
+  const avg = normal.reduce((s,m)=>s+m.calories,0)/normal.length;
+  const pMin = proteinRuleFor_(wk.start).targetLow;
+  const pOk = normal.filter(m => m.protein >= proteinRuleFor_(m.date).targetLow).length; // 날짜별 기준
+  const over = normal.filter(m => m.calories > INSIGHT_CFG_.calOverLimit).length;
+  // 2026-10-26(C안): 목표와의 차이가 추정 오차 안이면 이탈로 보지 않는다(기존 여유 150kcal보다 오차가 크면 오차를 쓴다).
   const margin = Math.max(INSIGHT_CFG_.calMargin, calErr || 0);
   const gapOut = avg > targetHigh ? avg - targetHigh : (avg < targetLow ? targetLow - avg : 0);
   let tone = 'good', action;
@@ -3992,10 +4027,9 @@ function computeNutritionInsightV2_(ib, meals){
   else if(avg < targetLow - margin){ tone='warn'; action = `너무 적게 먹으면 근육이 빠져요. 하루 ${fmt(targetLow-avg,0)}kcal만 더 채우세요(단백질 식품 위주).`; }
   else if(pOk < Math.ceil(normal.length*0.6)){ tone='neutral'; action = `칼로리는 적당해요. 단백질을 ${pMin}g 이상 채우는 날을 늘리면 근육 복구에 도움돼요.`; }
   else { action = '지금 식단을 그대로 유지하세요.'; }
-  const skipped = rows.length - normal.length;
   return {tone, icon:'target', score: tone==='warn'?80:50,
-    title: tone==='warn' ? (avg>targetHigh+margin ? '최근 7일 섭취가 목표보다 높아요' : '최근 7일 섭취가 목표보다 낮아요') : '최근 7일 영양 흐름 양호',
-    detail: `확정된 ${normal.length}일 평균 ${fmt(avg,0)}kcal(목표 ${targetLow}~${targetHigh}, 추정 오차 ±${calErr}), 단백질 ${pMin}g 이상 ${pOk}/${normal.length}일${over?`, ${INSIGHT_CFG_.calOverLimit}kcal 초과 ${over}일`:''}${skipped?` (특이일 ${skipped}일 제외)`:''}.${(gapOut>0 && gapOut<=calErr)?' 7일 평균 차이가 오차 범위 안이라 목표 수준으로 봐요.':''} ${action}`};
+    title: tone==='warn' ? (avg>targetHigh+margin ? `${label} 섭취가 목표보다 높아요` : `${label} 섭취가 목표보다 낮아요`) : `${label} 영양 흐름 양호`,
+    detail: `${label} ${normal.length}일 평균 ${fmt(avg,0)}kcal(목표 ${targetLow}~${targetHigh}, 추정 오차 ±${calErr}), 단백질 ${pMin}g 이상 ${pOk}/${normal.length}일${over?`, ${INSIGHT_CFG_.calOverLimit}kcal 초과 ${over}일`:''}${wk.skipped?` (질병일 ${wk.skipped}일 제외)`:''}.${(gapOut>0 && gapOut<=calErr)?' 평균 차이가 오차 범위 안이라 목표 수준으로 봐요.':''} ${action}`};
 }
 
 function computeMuscleInsightV2_(ib){
@@ -4174,7 +4208,7 @@ function computeWorkoutInsightsV2_(workouts){
   // 6) 걸음수(NEAT) — 참고(직전 7일 대비 15%↓면 경고)
   if(state.steps && state.steps.length){
     const last7 = daysAgoList(7), l14b = daysAgoList(14);
-    const bd = state.steps.map(s => ({date:s.date, neat: computeStepBreakdown(s, workouts).neat}));
+    const bd = state.steps.filter(s=>!isStepsPartial_(s)).map(s => ({date:s.date, neat: computeStepBreakdown(s, workouts).neat}));
     const cur = bd.filter(b => last7.includes(b.date)), prv = bd.filter(b => l14b.includes(b.date) && !last7.includes(b.date));
     if(cur.length >= 3){
       const a = cur.reduce((s,b)=>s+b.neat,0)/cur.length;
@@ -4260,7 +4294,7 @@ function computeSmartAlerts(ib, meals, workouts, opts){
     if(m.specialDayType) return m.specialDayType !== 'none';
     return SPECIAL_DAY_KEYWORDS.some(k => (m.note||'').includes(k));
   };
-  // 2026-09-19 수정(20선 10번): 이 블록(최근 5끼 평균, ±150kcal 여유)과 아래 3b) 블록(오늘 하루
+  // 2026-09-19 수정(20선 10번): 이 블록(최근 5일 평균, ±150kcal 여유)과 아래 3b) 블록(오늘 하루
   // 실측, 여유 없음)은 둘 다 칼로리 이탈을 판정하지만 기준이 달라 같은 날 서로 다른 결론(한쪽은
   // 조용한데 다른 쪽은 경고)이 날 수 있음 — 두 카드가 동시에 떠도 모순처럼 안 보이도록 제목에
   // "최근 추세"/"오늘 단기"를 명시하고 여유폭을 문구에 직접 노출.
@@ -4276,11 +4310,11 @@ function computeSmartAlerts(ib, meals, workouts, opts){
       if(avgCal > targetHigh+150){
         push({tone:'warn', icon:'up', score: 80,
           title:'섭취 칼로리가 목표보다 높아요 (최근 추세)',
-          detail:`목표 ${targetLow}~${targetHigh}kcal(±150kcal 여유 적용)인데, 최근 정상섭취 ${recent5.length}끼 평균 ${fmt(avgCal,0)}kcal예요. 아래 "오늘 단기" 카드와 결론이 다를 수 있어요 — 이쪽은 며칠간의 추세, 아래는 오늘 하루만 봐요.${excludeNote}`});
+          detail:`목표 ${targetLow}~${targetHigh}kcal(±150kcal 여유 적용)인데, 최근 정상섭취 ${recent5.length}일 평균 ${fmt(avgCal,0)}kcal예요. 아래 "오늘 단기" 카드와 결론이 다를 수 있어요 — 이쪽은 며칠간의 추세, 아래는 오늘 하루만 봐요.${excludeNote}`});
       } else if(avgCal < targetLow-150){
         push({tone:'warn', icon:'down', score: 83,
           title:'섭취 칼로리가 너무 낮아요 (최근 추세)',
-          detail:`목표 ${targetLow}~${targetHigh}kcal(±150kcal 여유 적용)인데, 최근 정상섭취 ${recent5.length}끼 평균 ${fmt(avgCal,0)}kcal예요. 과도한 저칼로리는 근손실·대사저하 위험이 있어요.${excludeNote}`});
+          detail:`목표 ${targetLow}~${targetHigh}kcal(±150kcal 여유 적용)인데, 최근 정상섭취 ${recent5.length}일 평균 ${fmt(avgCal,0)}kcal예요. 과도한 저칼로리는 근손실·대사저하 위험이 있어요.${excludeNote}`});
       }
     }
     if(ib.length >= 8){
@@ -4402,7 +4436,7 @@ function computeSmartAlerts(ib, meals, workouts, opts){
     const last3fatV = ib.filter(r=>r.fat!==null&&r.fat!==undefined&&!isNaN(r.fat)).slice(-3);
     const isPlateau = last3fatV.length>=3 && (Math.max(...last3fatV.map(r=>r.fat)) - Math.min(...last3fatV.map(r=>r.fat))) <= 0.2;
     if(isPlateau){
-      const breakdowns = state.steps.map(s => ({...s, ...computeStepBreakdown(s, state.workouts)}));
+      const breakdowns = state.steps.filter(s=>!isStepsPartial_(s)).map(s => ({...s, ...computeStepBreakdown(s, state.workouts)}));
       const last7 = daysAgoList(7), last14 = daysAgoList(14);
       const recent7 = breakdowns.filter(b=>last7.includes(b.date));
       const prior7 = breakdowns.filter(b=>last14.includes(b.date) && !last7.includes(b.date));
@@ -4645,12 +4679,12 @@ function renderSideEffectForm(){
       ${SIDE_EFFECT_TYPES.map(s => `<button type="button" class="se-chip ${sideEffectForm.symptom===s?'active':''}" onclick="toggleSESymptom('${s}')">${s}</button>`).join('')}
     </div>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; max-width:420px; margin-bottom:8px;">
-      <input id="se-date-input" type="date" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text);">
+      <input id="se-date-input" type="date" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel-alt);">
       <select onchange="updateSEForm('severity',this.value)" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); color:var(--text); background:var(--panel);">
         ${SIDE_EFFECT_SEVERITY.map(s=>`<option value="${s.v}" ${sideEffectForm.severity===s.v?'selected':''}>${s.l}</option>`).join('')}
       </select>
     </div>
-    <input id="se-note-input" placeholder="메모(선택)" style="width:100%; max-width:420px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); color:var(--text); margin-bottom:8px;">
+    <input id="se-note-input" placeholder="메모(선택)" style="width:100%; max-width:420px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); color:var(--text); margin-bottom:8px; background:var(--panel-alt);">
     <div><button class="btn btn-primary btn-sm" onclick="addSideEffect()">부작용 기록 추가</button></div>
   </div>`;
 }
@@ -4892,7 +4926,7 @@ function computeStrengthsAndImprovements(ib, workouts, meals){
 
   const calorieRate = (last.bmr && recentMeals.length) ? (recentMeals.filter(m => {
     const _kt = kcalWeekTarget_(m.date); const lo = _kt.low, hi = _kt.high; // 2026-11-07: 그 주 목표 밴드(운동 가산 포함)
-    return (m.calories||0) <= hi+50;
+    return (m.calories||0) >= lo-50 && (m.calories||0) <= hi+50; // 2026-12-21-b: 하한도 검사(덜 먹은 날은 '범위 안'이 아님)
   }).length / recentMeals.length * 100) : null;
 
   // 2026-09-14 추가: "최근 10끼"가 실제로는 여행 등으로 며칠~열흘 전 식사일 수 있음 — 최신
@@ -4915,7 +4949,7 @@ function computeStrengthsAndImprovements(ib, workouts, meals){
   // 잘하고 있는 점 후보
   if(weightLoss > 0) strengths.push({title:'체중 감량 달성 · 유지 구간', detail:`시작 대비 ${fmt(weightLoss)}kg 감량 (${first.date.slice(5)} ${fmt(first.weight)}kg → ${last.date.slice(5)} ${fmt(last.weight)}kg). 이제는 더 빼기보다 69~70kg 유지가 목표예요`});
   if(fatMassLoss > 0) strengths.push({title:'체지방량 감소', detail:`시작 대비 ${fmt(fatMassLoss)}kg 감량`});
-  if(muscleAssess.tone === 'good') strengths.push({title:'골격근 보존 우수', detail: muscleAssess.muscleLoss<=0 ? `골격근량 감소 없이 유지 중 (현재 ${fmt(lastBC.muscle)}kg${lastBC.date!==last.date?`, ${lastBC.date} 기준`:''})` : `체중 -${fmt(muscleAssess.weightLossPct,1)}% 대비 골격근 -${fmt(muscleAssess.muscleLossPct,1)}% — 비율 ${fmt(muscleAssess.ratio,2)}로 SURMOUNT-1 DEXA 실측 기준(0.51)보다 낮아요`});
+  if(muscleAssess.tone === 'good') strengths.push({title:'골격근 보존 우수', detail: muscleAssess.muscleLoss<=0 ? `골격근량 감소 없이 유지 중 (최근 7번 평균 ${fmt(muscleAssess.endMuscle,2)}kg)` : `체중 -${fmt(muscleAssess.weightLossPct,1)}% 대비 골격근 -${fmt(muscleAssess.muscleLossPct,1)}% — 비율 ${fmt(muscleAssess.ratio,2)}로 SURMOUNT-1 DEXA 실측 기준(0.51)보다 낮아요`});
   if(workoutDaysLast7 >= 4) strengths.push({title:'꾸준한 운동 습관', detail:`최근 7일 중 ${workoutDaysLast7}일 운동`});
   if(proteinRate !== null && proteinRate >= 70) strengths.push({title:'단백질 섭취 잘 지킴', detail:`최근 10일 중 ${fmt(proteinRate,0)}%에서 목표(${proteinRuleFor_(todayISO()).targetLow}~${proteinRuleFor_(todayISO()).targetHigh}g) 충족${mealStaleNote}`});
   if(calorieRate !== null && calorieRate >= 70) strengths.push({title:'칼로리 목표 준수 양호', detail:`최근 10일 중 ${fmt(calorieRate,0)}%가 목표 범위 안${mealStaleNote}`});
@@ -4927,10 +4961,6 @@ function computeStrengthsAndImprovements(ib, workouts, meals){
   if(proteinRate !== null && proteinRate < 50) improvements.push({title:'단백질 섭취 부족 빈도 높음', detail:`최근 10일 중 목표 충족 ${fmt(proteinRate,0)}%뿐${mealStaleNote}`});
   if(calorieRate !== null && calorieRate < 50) improvements.push({title:'칼로리 목표 이탈 빈도 높음', detail:`최근 10일 중 목표 범위 준수 ${fmt(calorieRate,0)}%뿐 — 목표 재설정이나 식단 조정이 필요할 수 있어요${mealStaleNote}`});
   if(workoutDaysLast7 <= 2) improvements.push({title:'최근 운동 빈도 낮음', detail:`최근 7일 중 ${workoutDaysLast7}일만 운동`});
-  if(ib.length >= 3){
-    const last3w = ib.slice(-3).map(r=>r.weight);
-    if(last3w[last3w.length-1] >= last3w[0]) improvements.push({title:'체중 정체 또는 반등', detail:`최근 측정에서 ${fmt(last3w[0])}kg → ${fmt(last3w[last3w.length-1])}kg으로 줄지 않음`});
-  }
   if(lastLogGapDays >= 2) improvements.push({title:'최근 인바디 기록 공백', detail:`마지막 측정일이 ${last.date} — ${lastLogGapDays}일째 기록이 없어요. 추세 판단 정확도가 떨어질 수 있어요`});
 
   return {strengths: strengths.slice(0,5), improvements: improvements.slice(0,5)};
@@ -5378,8 +5408,8 @@ function renderWorkoutTab(){
         // 2026-09-19 추가(20선 4번): 이전까지 steps는 클라우드 pull로만 채워지는 읽기 전용
         // 데이터였음 — 허리둘레 입력 폼과 동일한 패턴으로 날짜+걸음수 입력 UI 추가.
         const stepsInputRow = `<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:12px 0;">
-          <input type="date" id="stepsDateInput" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text);">
-          <input type="number" step="1" id="stepsValueInput" placeholder="걸음 수" style="width:100px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text);">
+          <input type="date" id="stepsDateInput" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text); background:var(--panel-alt);">
+          <input type="number" step="1" id="stepsValueInput" placeholder="걸음 수" style="width:100px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel-alt);">
           <button onclick="addStepEntry()" class="btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:var(--c-neutral); color:#fff; font-weight:600; cursor:pointer;">추가</button>
         </div>`;
         if(steps.length===0) return stepsInputRow + `<div class="empty-state" style="padding:30px 10px;">걸음수 기록이 없습니다. 위에서 날짜와 걸음 수를 입력해 추가해보세요.</div>`;
@@ -5389,8 +5419,10 @@ function renderWorkoutTab(){
         // 2026-11-23: 오늘은 아직 집계 중인 값이라 평균·차트 "현재값"에서 빼고 별도 줄로 보여준다(식단 탭 7일 평균 등과 같은 방식)
         const last7 = daysAgoList(8).filter(d => d !== today);
         const last14 = daysAgoList(15).filter(d => d !== today);
-        const recent7 = breakdowns.filter(b=>last7.includes(b.date));
-        const prior7 = breakdowns.filter(b=>last14.includes(b.date) && !last7.includes(b.date));
+        // 2026-12-21-b: 집계 중단 날(isStepsPartial_)은 7일 평균에서 뺀다. total은 원본 걸음수라 비교에 total을 넘긴다
+        const usable_ = b => !isStepsPartial_({date:b.date, steps:b.total});
+        const recent7 = breakdowns.filter(b=>last7.includes(b.date) && usable_(b));
+        const prior7 = breakdowns.filter(b=>last14.includes(b.date) && !last7.includes(b.date) && usable_(b));
         const todayRec = breakdowns.find(b=>b.date===today);
         const avgTotal = recent7.length ? recent7.reduce((s,b)=>s+b.total,0)/recent7.length : null;
         const avgNeat = recent7.length ? recent7.reduce((s,b)=>s+b.neat,0)/recent7.length : null;
@@ -5440,7 +5472,7 @@ function renderWorkoutTab(){
               <thead><tr><th style="text-align:left">날짜</th><th>총 걸음</th><th>트레드밀</th><th>NEAT</th><th>거리</th><th>칼로리</th><th></th></tr></thead>
               <tbody>
                 ${breakdowns.map(b => `<tr>
-                  <td style="text-align:left">${b.date}${b.date===today?' <span class="badge" style="font-size:12px;">집계 중</span>':''}${outlierDates_.has(b.date)?' <span class="badge" style="font-size:12px; background:var(--c-outlier-soft); color:var(--c-outlier);">이상치</span>':''}</td>
+                  <td style="text-align:left">${b.date}${b.date===today?' <span class="badge" style="font-size:12px;">집계 중</span>':''}${isStepsPartial_({date:b.date, steps:b.total})?' <span class="badge" style="font-size:12px; background:var(--c-outlier-soft); color:var(--c-outlier);">집계 중단</span>':(outlierDates_.has(b.date)?' <span class="badge" style="font-size:12px; background:var(--c-outlier-soft); color:var(--c-outlier);">이상치</span>':'')}</td>
                   <td>${b.total.toLocaleString()}</td>
                   <td class="${b.treadmillSteps>0?'warn-text':''}">${b.treadmillSteps>0?'-'+b.treadmillSteps.toLocaleString():'—'}</td>
                   <td class="good-text">${b.neat.toLocaleString()}</td>
@@ -5666,7 +5698,7 @@ function renderDashboard(){
           }
           // 2026-07-25 추가: 단기(위 MA7 7일변화) 판정에 누적(6/5 대비 비율) 참고와 종합결론을 함께 붙여 표시
           const cumulativeText = ma_musAssess.muscleLoss<=0
-            ? ` (누적 참고: 6/5 대비 골격근 감소 없음 — 현재 ${fmt(lastBC.muscle)}kg${bcAsOf}, 시작값 ${fmt(MUSCLE_BASELINE)}kg)`
+            ? ` (누적 참고: 6/5 대비 골격근 감소 없음 — 최근 7번 평균 ${fmt(ma_musAssess.endMuscle,2)}kg, 시작값 ${fmt(MUSCLE_BASELINE)}kg)`
             : ma_musAssess.weightLossPct<=0.3
               ? ` (누적 참고: 체중 변화가 아직 적어 비율 계산 의미가 작아요)`
               : ` (누적 참고: 6/5 대비 체중 -${fmt(ma_musAssess.weightLossPct,1)}%·골격근 -${fmt(ma_musAssess.muscleLossPct,1)}%, 비율 ${fmt(ma_musAssess.ratio,2)} — SURMOUNT-1 0.51 기준 ${ma_musAssess.tone==='good'?'훨씬 안전권':ma_musAssess.tone==='neutral'?'기준 이내':'기준 초과'})`;
@@ -5731,8 +5763,8 @@ function renderDashboard(){
       <div class="section-label good">${secNum('00d')}허리둘레 추적</div>
       <p class="p-dim">체지방이 줄어도 복부는 가장 늦게 반영되는 경우가 많아, 인바디와 별도로 허리둘레 추이를 함께 기록하면 판단에 도움이 됩니다.</p>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:12px 0;">
-        <input type="date" id="waistDateInput" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text);">
-        <input type="number" step="0.1" id="waistValueInput" placeholder="cm" style="width:80px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text);">
+        <input type="date" id="waistDateInput" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text); background:var(--panel-alt);">
+        <input type="number" step="0.1" id="waistValueInput" placeholder="cm" style="width:80px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel-alt);">
         <button onclick="addWaistEntry()" class="btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:var(--c-waist); color:#fff; font-weight:600; cursor:pointer;">추가</button>
       </div>
       ${state.waist.length ? chartCard('허리둘레', [...state.waist].sort((a,b)=>a.date.localeCompare(b.date)), 'waist', 'cm', '--c-waist', null, null) : `<div class="empty-state">아직 기록된 허리둘레가 없어요. 위에서 날짜와 cm를 입력해 추가해보세요.</div>`}
@@ -7513,6 +7545,10 @@ async function cloudSync(silent, opts){
       if(Array.isArray(data.weeklyScores)){
         state.weeklyScores = data.weeklyScores;
         saveArr(LS_KEYS.weeklyScores, state.weeklyScores);
+      }
+      if(data.watch !== undefined){ // 2026-12-21-b(짝 Code.gs 2026-12-21b)
+        state.watch = data.watch ? Object.assign({}, data.watch, {at: new Date().toISOString()}) : null;
+        saveArr(LS_KEYS.watch, state.watch);
       }
       if(data.insights && typeof data.insights === 'object'){ // 2026-12-09-a(짝 Code.gs 2026-12-09c)
         state.insights = data.insights;

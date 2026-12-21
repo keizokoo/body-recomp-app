@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-21a'; // [2026-12-21a] 단백질 목표 140~160g·점수 하한 140g(앱 2026-12-21-a와 짝): proteinRuleFor_(date) 날짜 기준 함수 — weekStart·날짜가 2026-12-21 미만이면 옛 기준(하한 120g) 그대로라 과거 점수 불변. WEEKLY_SCORE_VERSION_ 2026-12-21. 텔레그램 단백질 문구도 날짜별.
+const CODE_VERSION_ = '2026-12-21b'; // [2026-12-21b] 전체 점검 수정(앱 2026-12-21-b와 짝): 워치 수신 끊김 알림(12시간, 30분마다 확인)·응답 watch(마지막 수신·집계 중단 날짜), 체지방률 추세 부호·날짜 간격·목표 17%, 아침 9시 알림은 공백 알림만(공백마다 1번)
+// 이전: const CODE_VERSION_ = '2026-12-21a'; // [2026-12-21a] 단백질 목표 140~160g·점수 하한 140g(앱 2026-12-21-a와 짝): proteinRuleFor_(date) 날짜 기준 함수 — weekStart·날짜가 2026-12-21 미만이면 옛 기준(하한 120g) 그대로라 과거 점수 불변. WEEKLY_SCORE_VERSION_ 2026-12-21. 텔레그램 단백질 문구도 날짜별.
 // 이전: const CODE_VERSION_ = '2026-12-09d'; // [2026-12-09d] 시트 쓰기 차례 지키기(앱 변경 없음, 앱 2026-12-09-a와 짝): 앱 저장(doPost)·?push도 인박스·워치와 같은 스크립트 잠금(withWriteLock_, 5초) — 못 얻으면 쓰지 않고 busy로 답해 앱이 자동 재시도. 두 실행이 겹치면 새 행이 사라지거나 다른 날 행을 덮던 문제(기준값 테스트 ⑦로 재현)
 // 이전: const CODE_VERSION_ = '2026-12-09c'; // [2026-12-09c] 워치 데이터 활용 3종(앱 2026-12-09-a와 짝): Meta monthlyEnergy(실제 소비 칼로리, 28일·9,400/1,800·범위 ±2배 흔들림)·whatWorked(좋은 주 절반 vs 나머지, 8주부터)·sleepNights(겹친 수면 조각 합친 밤별 요약) — 매월 20일 10시 이후 자동, ?monthlyCalc=1 지금 계산, doGet insights로 앱에 전달. 점수·기존 탭 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-09b'; // [2026-12-09b] 걸음 자동 기록 다시 켬(HC_WRITE_STEPS_=true): Steps 시트에 삼성 헬스 하루 기록(화면 숫자)만 씀, 겹친 '일일' 합계는 안 씀. 앱 변경 없음(앱 2026-12-08-d와 짝).
@@ -2746,6 +2747,10 @@ function shouldAlertOncePerDay_(key, todayStr){
   props.setProperty(propKey, todayStr);
   return true;
 }
+/** 2026-12-21b: 공백 알림은 공백이 시작된 때 1번 — 기준 = 마지막 기록일(새 기록이 생기면 다음 공백에서 다시 알림). */
+function shouldAlertOncePerGap_(key, lastRecordDate){
+  return shouldAlertOncePerDay_(key, 'since:' + lastRecordDate);
+}
 function daysBetween_(dateStr, todayStr){
   return Math.round((new Date(todayStr+'T00:00:00').getTime() - new Date(dateStr+'T00:00:00').getTime()) / 86400000);
 }
@@ -2823,7 +2828,8 @@ function inferPartsForEntry_(w){
 // 서버에도 이식 — 다른 두 tone(목표 달성/추정 도달주수)은 알림으로 보낼 만한 경보가 아니라서
 // 제외. movingAverage(arr,'fatPct',7)와 동일한 "최근 win개 레코드 단순평균" 방식, 이후 최근
 // 14개 지점에 대한 단순선형회귀로 추세 기울기를 구하는 계산까지 클라이언트와 동일하게 맞췄다.
-function computeGoalDriftAlertServer_(allInbody, fatGoals){
+const FAT_TARGET_PCT_ = 17; // 2026-12-21b: 현재 목표 체지방률 16~17%의 상단(폐지된 20%·18% 목표는 쓰지 않음, 앱 NEW_GOAL.fatPctHi와 같음)
+function computeGoalDriftAlertServer_(allInbody, targetPct){
   const withFatPct = allInbody.filter(r=>r.fatPct!=null && r.fatPct!=='' && !isNaN(r.fatPct)).map(r=>({...r, fatPct:Number(r.fatPct)}));
   if(withFatPct.length < 14) return null;
   const win = 7;
@@ -2833,17 +2839,17 @@ function computeGoalDriftAlertServer_(allInbody, fatGoals){
   });
   const recent = maVals.slice(-14);
   const n = recent.length;
-  const xs = recent.map((_,i)=>i);
+  const dates = withFatPct.slice(-14).map(r=>String(r.date).slice(0,10));
+  const xs = dates.map(d=>daysBetween_(dates[0], d)); // 2026-12-21b: 측정 순번이 아니라 실제 날짜 간격
   const xMean = xs.reduce((a,b)=>a+b,0)/n;
   const yMean = recent.reduce((a,b)=>a+b,0)/n;
   let num=0, den=0;
   for(let i=0;i<n;i++){ num += (xs[i]-xMean)*(recent[i]-yMean); den += (xs[i]-xMean)*(xs[i]-xMean); }
-  const slopePerPoint = den!==0 ? num/den : 0;
-  const currentFat = recent[recent.length-1];
-  const nextGoal = fatGoals.find(g => currentFat > g.pct);
-  if(!nextGoal) return null; // 이미 모든 목표 달성 — 경보 대상 아님
-  if(slopePerPoint >= -0.005){
-    return {weeklyDeltaPct: -slopePerPoint*7, nextGoalLabel: nextGoal.label, nextGoalPct: nextGoal.pct};
+  const slopePerDay = den!==0 ? num/den : 0; // %p/일 — 양수면 오르는 중
+  const target = targetPct || FAT_TARGET_PCT_;
+  if(recent[recent.length-1] <= target) return null; // 목표 달성 — 경보 대상 아님
+  if(slopePerDay >= -0.005){
+    return {weeklyDeltaPct: slopePerDay*7, nextGoalLabel: '목표', nextGoalPct: target};
   }
   return null;
 }
@@ -2884,7 +2890,7 @@ function checkDailyReminders(){
   if(allInbody.length){
     const last = allInbody[allInbody.length-1];
     const gap = daysBetween_(last.date, today);
-    if(gap>=2 && shouldAlertOncePerDay_('inbodyGap', today)){
+    if(gap>=2 && shouldAlertOncePerGap_('inbodyGap', last.date)){
       sendTelegramMessage_(`⏰ <b>인바디 기록이 ${gap}일째 없어요</b>\n오늘 측정해서 기록해두면 추세 판단이 더 정확해져요(공백이 길수록 이동평균이 흔들려요).`);
     }
   }
@@ -2902,7 +2908,8 @@ function checkDailyReminders(){
   if(fullBC.length){
     const lastBC = fullBC[fullBC.length-1];
     const bcGap = daysBetween_(lastBC.date, today);
-    if(bcGap>=3 && shouldAlertOncePerDay_('bodyCompGap', today)){
+    // 2026-12-21b: 체중 기록은 있는데 체성분만 비었을 때만(전체 공백은 위 1번이 알림) · 공백마다 1번
+    if(bcGap>=3 && daysBetween_(allInbody[allInbody.length-1].date, today)<2 && shouldAlertOncePerGap_('bodyCompGap', lastBC.date)){
       sendTelegramMessage_(`⚠️ <b>체성분(골격근·체지방) 실측이 ${bcGap}일째 없어요</b>\n체중 기록은 있어도 골격근·체지방 이동평균 계산은 정체돼요. InBody로 측정해주세요.`);
     }
   }
@@ -2925,7 +2932,7 @@ function checkDailyReminders(){
   if(resistanceDates.length){
     const lastR = resistanceDates[resistanceDates.length-1];
     const rGap = daysBetween_(lastR, today);
-    if(rGap>=5 && shouldAlertOncePerDay_('resistanceGap', today)){
+    if(rGap>=5 && shouldAlertOncePerGap_('resistanceGap', lastR)){ // 2026-12-21b: 5일째 1번만
       sendTelegramMessage_(`⏰ <b>저항운동이 ${rGap}일째 없어요</b>\n마지막 기록일: ${lastR}. 여행·부상 등 이유가 있다면 기록 시 "특이조건"으로 남겨두면 추세 비교에서 자동 보정돼요.`);
     }
   }
@@ -2937,75 +2944,15 @@ function checkDailyReminders(){
 
 
 
-  // [2026-09-19 추가, 20선 13번] 아래부터는 기존 3종(인바디/체성분/저항운동 공백) 외에, index.html
-  // 대시보드에는 이미 있지만 텔레그램으로는 먼저 알려주지 않던 세 가지(식사공백·칼로리단백질 미달·
-  // 체지방률 추세정체)를 같은 "N일째" 패턴으로 서버에서도 능동적으로 발송한다.
+  // 4) 식사 기록 공백 2일 이상 — 공백이 시작됐을 때 1번(2026-12-21b).
+  //    2026-12-21b: 섭취 칼로리 높음·낮음, 단백질 부족, 체지방률 추세 정체 알림은 삭제(점검은 월 1회).
   const allMeals = readSheet_(ss, SHEETS.meals);
-
-
-
-
-
-
-
-
-  // 4) 식사기록 공백 2일 이상 — index.html computeSmartAlerts()의 신규 후보(20선 9번)와 동일한
-  //    "N일째" 판정을 텔레그램으로도 선제 발송.
   if(allMeals.length){
     const lastMealDate = allMeals.map(m=>m.date).sort().slice(-1)[0];
     const mealGap = daysBetween_(lastMealDate, today);
-    if(mealGap>=2 && shouldAlertOncePerDay_('mealGap', today)){
+    if(mealGap>=2 && shouldAlertOncePerGap_('mealGap', lastMealDate)){
       sendTelegramMessage_(`⏰ <b>식사 기록이 ${mealGap}일째 없어요</b>\n마지막 식사 기록일: ${lastMealDate}. 기록이 밀리면 칼로리·단백질 목표 준수율 계산도 최신 상태를 반영하지 못해요.`);
     }
-  }
-
-
-
-
-
-
-
-
-  // 5) 최근 정상섭취 5끼 칼로리/단백질 목표 이탈 — index.html computeSmartAlerts()의 "최근 5끼
-  //    평균, ±150kcal 여유" 로직과 동일 기준(단, 레거시 note 텍스트 키워드 폴백은 제외하고
-  //    구조화 필드 specialDayType만으로 특이일을 판정 — Code.gs 쪽엔 SPECIAL_DAY_KEYWORDS 사본이
-  //    없어 이 부분만 단순화했다).
-  if(allInbody.length && allMeals.length >= 5){
-    const lastRowBmr = allInbody[allInbody.length-1].bmr;
-    // [2026-10-26] 10/27부터는 칼로리 목표와 같은 기초대사(최근 7번 평균 기준)를 쓴다. 그 전에는 예전 값 그대로.
-    const lastBmr = (String(today) >= BMR_SMOOTH_START_DATE_) ? (bmrForTargetOn_(allInbody, today) || lastRowBmr) : lastRowBmr;
-    if(lastBmr){
-      const kt_ = kcalWeekTargetOn_(ss, today); const targetLow = kt_.low, targetHigh = kt_.high; // [2026-11-07c] 그 주 목표 밴드(운동 가산 포함)
-      const sortedMealsDesc = [...allMeals].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-      const normalMeals = sortedMealsDesc.filter(m => !m.specialDayType || m.specialDayType==='none');
-      const recent5 = normalMeals.slice(0,5);
-      if(recent5.length >= 3){
-        const avgCal = recent5.reduce((s,m)=>s+(Number(m.calories)||0),0)/recent5.length;
-        const avgProtein = recent5.reduce((s,m)=>s+(Number(m.protein)||0),0)/recent5.length;
-        if(avgCal > targetHigh+150 && shouldAlertOncePerDay_('calorieOverAvg', today)){
-          sendTelegramMessage_(`⚠️ <b>최근 섭취 칼로리가 목표보다 높아요</b>\n목표 ${targetLow}~${targetHigh}kcal인데, 최근 정상섭취 ${recent5.length}끼 평균 ${Math.round(avgCal)}kcal예요.`);
-        } else if(avgCal < targetLow-150 && shouldAlertOncePerDay_('calorieUnderAvg', today)){
-          sendTelegramMessage_(`⚠️ <b>최근 섭취 칼로리가 너무 낮아요</b>\n목표 ${targetLow}~${targetHigh}kcal인데, 최근 정상섭취 ${recent5.length}끼 평균 ${Math.round(avgCal)}kcal예요. 과도한 저칼로리는 근손실·대사저하 위험이 있어요.`);
-        }
-        const prT_ = proteinRuleFor_(today), avgProtLow_ = recent5.reduce((s,m)=>s+proteinRuleFor_(m.date).targetLow,0)/recent5.length; // 2026-12-21: 끼니 날짜별 하한의 평균과 비교
-        if(avgProtein < avgProtLow_ && shouldAlertOncePerDay_('proteinUnderAvg', today)){
-          sendTelegramMessage_(`⚠️ <b>최근 단백질 섭취가 목표에 못 미쳐요</b>\n목표 ${prT_.targetLow}~${prT_.targetHigh}g인데, 최근 정상섭취 ${recent5.length}끼 평균 ${Math.round(avgProtein)}g예요.`);
-        }
-      }
-    }
-  }
-
-
-
-
-
-
-
-
-  // 6) 체지방률 추세 정체(목표이탈) — computeGoalDriftAlertServer_ 참고.
-  const driftAlert = computeGoalDriftAlertServer_(validInbody_(allInbody), FAT_GOALS_); // 2026-10-13: 제외 확정분은 추세에서 제외
-  if(driftAlert && shouldAlertOncePerDay_('goalDrift', today)){
-    sendTelegramMessage_(`📉 <b>체지방률 추세가 정체됐어요</b>\n최근 14회 측정 기준 주당 변화가 ${driftAlert.weeklyDeltaPct.toFixed(2)}%p로 거의 평평해요. ${driftAlert.nextGoalLabel}(${driftAlert.nextGoalPct}%) 도달 페이스를 예측하기 어려운 상태예요 — 칼로리·운동 강도 재검토를 권장해요.`);
   }
 }
 /** incoming 데이터를 InBody/Workouts/Meals/Steps/Waist/Meta에 반영하는 공통 처리
@@ -3858,6 +3805,8 @@ function doGet(e){
     inboxStatus: getInboxStatus_(),
     // [2026-12-09c] 월 점검 숫자(실제 소비 칼로리·효과 분석)·밤별 수면 요약 — 앱은 표시만, 계산은 서버(월 점검 스킬도 같은 Meta 값을 읽음). 실패해도 null.
     insights: (() => { try{ return insInsights_(ss); }catch(iErr){ return null; } })(),
+    // [2026-12-21b] 워치 마지막 수신 시각·집계 중단 날짜(대시보드 한 줄·걸음 평균용). 받은 적 없으면 null.
+    watch: (() => { try{ return hcWatchInfo_(); }catch(wErr){ return null; } })(),
   };
   stage_('read');
   out.stageMs = stages_; // [2026-11-10] 예: [["triggers",300],["inbox",1500],["read",4200]]
@@ -3942,6 +3891,7 @@ function checkInboxTrigger(){
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   processInbox_(ss);
   try{ dailyServerBackup_(ss, false); }catch(bkErr){ Logger.log('하루 백업 실패: ' + bkErr); } // 2026-12-04b: 하루 1번(새벽 3시 이후 첫 실행), 실패해도 인박스 처리와 무관
+  try{ hcStaleCheck_(ss, Date.now()); }catch(wsErr){ Logger.log('워치 수신 끊김 확인 실패: ' + wsErr); } // 2026-12-21b: 30분에 한 번
   try{ hcDaily_(ss, false); }catch(hcErr){ Logger.log('워치 비교표 갱신 실패: ' + hcErr); } // 2026-12-08a: 하루 1번(서울 4시 이후), 실패해도 인박스 처리와 무관
   try{ insDaily_(ss); }catch(insErr){ Logger.log('월 점검 숫자 계산 실패: ' + insErr); } // 2026-12-09c: 매월 20일 10시 이후 1번(실제 소비 칼로리·효과 분석 → Meta)
   try{ checkAnalysisLag_(); }catch(lagErr){ Logger.log('분석 누락 검사 실패: ' + lagErr); } // 2026-10-13
@@ -4343,6 +4293,7 @@ function hcKeep_(old, r){ // 새로 받은 행에 비어 있는 계산 칸(구�
   // HC_Steps: 이미 앱 하루 기록(삼성 헬스 등) 값이 있는 날에 순위가 낮은 값(해상도 '일일'의 겹친 합계)이 오면 기존 값 유지(2026-12-09)
   if(r.steps !== undefined && r.hcId === undefined && old.source !== undefined && hcStepsRank_(String(old.source)) > hcStepsRank_(String(r.source || ''))){
     keep.steps = old.steps; keep.source = old.source;
+    if(old.receivedAt) keep.receivedAt = old.receivedAt; // 2026-12-21b: 값이 안 바뀌면 받은 시각도 그대로(집계 중단 판정)
   }
   return keep;
 }
@@ -4388,6 +4339,56 @@ function hcKey_(){
 }
 function hcStatLoad_(){ try{ return JSON.parse(PropertiesService.getScriptProperties().getProperty('HC_STAT') || '{}') || {}; }catch(e){ return {}; } }
 function hcStatSave_(st){ try{ PropertiesService.getScriptProperties().setProperty('HC_STAT', JSON.stringify(st)); }catch(e){ Logger.log('HC_STAT 저장 실패: ' + e); } }
+
+/* [2026-12-21b] 워치 수신 끊김 알림 — 마지막 수신(HC_STAT.lastRecv)이 12시간 넘게 그대로면 텔레그램 1번, 다시 들어오면 1번.
+ * HC_STALE_ALERTED(알린 시점의 lastRecv)가 있는 동안은 반복하지 않는다. HC_COMPARE_START가 없으면(받은 적 없음) 검사 안 함. */
+const HC_STALE_HOURS_ = 12, HC_STALE_EVERY_MIN_ = 30, HC_PARTIAL_HOUR_ = 21, HC_PARTIAL_KEEP_DAYS_ = 60;
+function hcStaleCheck_(ss, nowMs){
+  const props = PropertiesService.getScriptProperties();
+  if(!props.getProperty('HC_COMPARE_START')) return null;
+  const prev = Number(props.getProperty('HC_STALE_CHECK_MS') || 0);
+  if(nowMs - prev < HC_STALE_EVERY_MIN_ * 60000 - 30000) return null;
+  props.setProperty('HC_STALE_CHECK_MS', String(nowMs));
+  try{ hcPartialSave_(ss, nowMs); }catch(pErr){ Logger.log('집계 중단 날짜 갱신 실패: ' + pErr); }
+  const last = hcStatLoad_().lastRecv, lastMs = hcMs_(last);
+  if(lastMs === null) return null;
+  const stale = nowMs - lastMs > HC_STALE_HOURS_ * 3600000;
+  const alerted = props.getProperty('HC_STALE_ALERTED');
+  const when = String(last).slice(5, 16).replace('T', ' ').replace('-', '/');
+  if(stale && !alerted){
+    sendTelegramMessage_(`⌚ <b>워치 기록이 안 들어와요</b>\n마지막 수신: ${when} (${HC_STALE_HOURS_}시간 넘음)\n폰에서 HC Webhook 앱을 한 번 열어 주세요.`);
+    props.setProperty('HC_STALE_ALERTED', String(last));
+    return 'alert';
+  }
+  if(!stale && alerted){
+    sendTelegramMessage_(`⌚ <b>워치 기록을 다시 받는 중이에요</b>\n마지막 수신: ${when}`);
+    props.deleteProperty('HC_STALE_ALERTED');
+    return 'recover';
+  }
+  return null;
+}
+/** (순수) 하루가 끝나기 전 값에서 멈춘 날 = 그 날짜 HC_Steps를 마지막으로 받은 시각이 그날 21시 이전. {날짜: 걸음} — 앱은 저장된 걸음이 이 값과 같을 때만 '집계 중단'(직접 고친 값은 제외하지 않음). */
+function hcPartialSteps_(rows, todayStr){
+  const from = dsDateMinus_(todayStr, HC_PARTIAL_KEEP_DAYS_), out = {};
+  rows.forEach(r => {
+    const d = String(r.date).slice(0, 10), recv = hcMs_(r.receivedAt), n = hcNum_(r.steps);
+    if(d < from || d >= todayStr || recv === null || n === null || hcStepsRank_(String(r.source || '')) < 1) return;
+    if(recv < hcMs_(d + 'T' + HC_PARTIAL_HOUR_ + ':00:00+09:00')) out[d] = Math.round(n);
+  });
+  return out;
+}
+function hcPartialSave_(ss, nowMs){
+  const v = JSON.stringify(hcPartialSteps_(hcRead_(ss, HC_SHEETS_.steps).rows, hcKstDate_(nowMs)));
+  const props = PropertiesService.getScriptProperties();
+  if(props.getProperty('HC_PARTIAL_STEPS') !== v) props.setProperty('HC_PARTIAL_STEPS', v);
+}
+/** 앱 전체 조회 응답용 — 받은 적 없으면 null. */
+function hcWatchInfo_(){
+  const props = PropertiesService.getScriptProperties();
+  if(!props.getProperty('HC_COMPARE_START')) return null;
+  let partial = {}; try{ partial = JSON.parse(props.getProperty('HC_PARTIAL_STEPS') || '{}') || {}; }catch(e){}
+  return {lastRecv: hcStatLoad_().lastRecv || null, partialSteps: partial};
+}
 
 /** 받은 본문 1개를 새 탭에 반영(원본 다시 계산 ?hcReplay=1도 이 함수를 씀). */
 function hcApply_(ss, d, receivedIso){

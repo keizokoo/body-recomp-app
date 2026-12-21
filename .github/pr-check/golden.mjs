@@ -6,8 +6,10 @@
  *            ⑤ 식단 '내 음식' 빠른 추가: 구성 항목 더하기·하루 합계 다시 계산·빼기(2026-12-05-e)
  *            ⑥ 워치 자동 수신(2026-12-08a·b): 받은 본문 정리·심박 구간·수면 단계·운동 칼로리(calc.py exercise_kcal과 같은 값)·비교표
  *            ⑦ 워치 데이터 활용 3종(2026-12-09c): 밤별 수면 합치기·실제 소비 칼로리·효과 분석 나누기·근력 추천 조건(앱)
+ *            ⑪ 2026-12-21-b 전체 점검 수정: 추세 부호·섭취 판정·칼로리 하한·골격근 7번 평균·워치 끊김 알림·공백 알림 횟수
  *            ③ 같은 주에 대해 앱(flexWeekStats_)과 서버의 근력·인정 유산소 횟수 일치(반복되던 "앱·서버 점수 다름" 재발 방지)
  */
+import vm from 'node:vm';
 import { loadGas, withApp, same, report } from './golden-lib.mjs';
 
 const home = (date, sets, extra = {}) => Object.assign({ date, name: '맨몸 스쿼트', part: '하체', place: 'home', calories: 0,
@@ -343,5 +345,79 @@ const rules = await withApp('index.html', page => page.evaluate(() => ['2026-12-
 const srv = ['2026-12-20', '2026-12-21', '2027-01-04', '2026-09-28'].map(d => { const r = gas.proteinRuleFor_(d); return [r.low, r.targetLow, r.targetHigh]; });
 add('단백질 기준 함수 서버 (12/20 옛 · 12/21 새 · 1/4 새 · 9/28 옛)', [[120, 130, 160], [140, 140, 160], [140, 140, 160], [120, 130, 160]], srv);
 add('단백질 기준 함수 앱 = 서버', srv, rules);
+
+// ⑪ 2026-12-21-b 전체 점검 수정 (전부 가짜 예시)
+// 체지방률 추세: 14일 연속 측정, 하루 0.1%p씩 → 주당 0.7%p. 오르면 +, 내리면 -. (7번 평균의 처음 6점은 누적 평균이라 기울기가 작아 20일치를 넣고 마지막 14점만 씀)
+const ibSeq = step => Array.from({ length: 20 }, (_, i) => ({ date: addDays('2027-03-01', i), weight: 70, muscle: 32, fat: 14, fatPct: Math.round((20 + step * i) * 100) / 100 }));
+const up = gas.computeGoalDriftAlertServer_(ibSeq(0.1));
+add('추세 서버: 오르면 주당 +0.7', 0.7, up && up.weeklyDeltaPct, 0.001);
+add('추세 서버: 내리면 경보 없음', null, gas.computeGoalDriftAlertServer_(ibSeq(-0.1)));
+const trend = await withApp('index.html', page => page.evaluate(({ a, b }) => [a, b].map(rows => { state.inbody = rows; const x = computeGoalDriftInsight(); return x && x.detail.match(/주당 ([+-]?[0-9.]+)%p/)[1]; }), { a: ibSeq(0.1), b: ibSeq(-0.1) }));
+add('추세 앱 문구: 오름 +0.7 / 내림 -0.7', ['+0.70', '-0.70'], trend);
+// 섭취 판정: 지난 월~일 중 3일 = 1,800(보통) · 2,800(음주, 포함) · 1,000(질병, 제외) · 1,900 → (1800+2800+1900)/3 = 2,167
+const nut = await withApp('index.html', page => page.evaluate(() => {
+  const mon = isoWeekKey(todayISO()), lastMon = pullAddDays_(mon, -7);
+  const meals = [[0, 1800, null], [1, 2800, 'alcohol'], [2, 1000, 'illness'], [3, 1900, 'none']].map(([i, calories, t]) => ({ date: pullAddDays_(lastMon, i), calories, protein: 150, specialDayType: t }));
+  state.meals = meals; state.workouts = [];
+  const ib = [{ date: lastMon, weight: 70, bmr: 1600 }];
+  const r = computeNutritionInsightV2_(ib, meals.filter(m => m.date < mon)); // 이번 주 기록 없음 → 지난주
+  return r && [/지난주 3일 평균 2167kcal/.test(r.detail.replace(/,/g, '')), /질병일 1일 제외/.test(r.detail)];
+}));
+add('섭취 판정: 음주일 포함·질병일 제외 주 평균', [true, true], nut);
+// 칼로리 하한: 최근 10일 모두 1,000kcal(밴드 1,900~2,200) → '범위 안' 0% → '이탈 빈도 높음', '준수 양호' 아님 · 체중 정체 항목 없음
+const low = await withApp('index.html', page => page.evaluate(() => {
+  const t = todayISO(); state.workouts = [];
+  const meals = Array.from({ length: 10 }, (_, i) => ({ date: pullAddDays_(t, -1 - i), calories: 1000, protein: 150 }));
+  const ib = [0, 1, 2].map(i => ({ date: pullAddDays_(t, i - 3), weight: 70, muscle: 32, fat: 14, fatPct: 20, bmr: 1600 }));
+  state.inbody = ib; state.meals = meals;
+  const r = computeStrengthsAndImprovements(ib, [], meals);
+  return [r.strengths.some(x => x.title.startsWith('칼로리')), r.improvements.some(x => x.title.startsWith('칼로리')), r.improvements.some(x => x.title.startsWith('체중'))];
+}));
+add('칼로리 하한: 덜 먹은 날은 범위 안 아님 · 체중 정체 항목 없음', [false, true, false], low);
+// 골격근: 마지막 7번 평균으로 (시작 33, 이후 7번이 32·32·32·32·32·32·29 → 평균 31.57)
+const mus = await withApp('index.html', page => page.evaluate(() => {
+  const rows = [33, 32, 32, 32, 32, 32, 32, 29].map((muscle, i) => ({ date: '2027-03-0' + (i + 1), weight: 70, muscle, fat: 14, fatPct: 20 }));
+  state.inbody = rows; state.workouts = [];
+  return Math.round(computeMuscleAssessment(rows[0], rows[7]).muscleLoss * 100) / 100;
+}));
+add('골격근 손실 = 시작값 − 최근 7번 평균(33 − 31.57)', 1.43, mus);
+
+// 워치 끊김: 30분마다 확인, 12시간 초과 시 알림 1번, 다시 들어오면 1번
+const prop = { HC_COMPARE_START: '2027-03-01' }, sent = [];
+const gw = loadGas('gas/Code.gs', {
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in prop ? prop[k] : null), setProperty: (k, v) => { prop[k] = String(v); }, deleteProperty: k => { delete prop[k]; } }) },
+});
+gw.sendTelegramMessage_ = t => sent.push(t);
+gw.hcPartialSave_ = () => {};
+const tms = iso => Date.parse(iso);
+const recv = iso => { prop.HC_STAT = JSON.stringify({ lastRecv: iso }); };
+recv('2027-03-10T08:00:00+09:00');
+const seq = ['2027-03-10T19:00:00+09:00', '2027-03-10T21:00:00+09:00', '2027-03-10T21:30:00+09:00', '2027-03-11T09:00:00+09:00'].map(x => gw.hcStaleCheck_({}, tms(x)));
+recv('2027-03-11T09:10:00+09:00');
+seq.push(...['2027-03-11T09:30:00+09:00', '2027-03-11T10:00:00+09:00'].map(x => gw.hcStaleCheck_({}, tms(x))));
+add('워치 끊김·복구: 알림 각 1번', [[null, 'alert', null, null, 'recover', null], 2], [seq, sent.length]);
+delete prop.HC_COMPARE_START; recv('2027-03-01T00:00:00+09:00');
+add('워치: 받은 적 없으면 검사 안 함', null, gw.hcStaleCheck_({}, tms('2027-03-20T00:00:00+09:00')));
+add('집계 중단 = 그날 21시 전에 멈춘 지난 날만', { '2027-03-10': 3000 }, gas.hcPartialSteps_([
+  { date: '2027-03-10', steps: 3000, source: 'com.sec.android.app.shealth', receivedAt: '2027-03-10T14:00:00+09:00' },
+  { date: '2027-03-09', steps: 9000, source: 'com.sec.android.app.shealth', receivedAt: '2027-03-10T06:00:00+09:00' },
+  { date: '2027-03-11', steps: 500, source: 'com.sec.android.app.shealth', receivedAt: '2027-03-11T08:00:00+09:00' },
+], '2027-03-11'));
+
+// 아침 9시 알림: 근력 공백 5일째 1번만, 다음 날 반복 없음 · 정체·칼로리·단백질 알림 없음
+const msgs = [], pr2 = {};
+let todayFake = '';
+const gm = loadGas('gas/Code.gs', {
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in pr2 ? pr2[k] : null), setProperty: (k, v) => { pr2[k] = String(v); } }) },
+  SpreadsheetApp: { getActiveSpreadsheet: () => ({}) },
+  Session: { getScriptTimeZone: () => 'Asia/Seoul' },
+  Utilities: { formatDate: () => todayFake },
+});
+gm.sendTelegramMessage_ = t => msgs.push(t);
+gm.finalizeYesterdayDailyScore_ = () => {}; gm.applyGoalsOverride_ = () => {};
+gm.readSheet_ = (ss, def) => def === gm.SHEETS_ref.inbody ? [{ date: todayFake, weight: 70, muscle: 32, fat: 14 }] : def === gm.SHEETS_ref.workouts ? [{ date: '2027-03-05', name: '스쿼트', part: '하체', exercises: [] }] : [{ date: todayFake, calories: 900, protein: 10 }];
+vm.runInContext('var SHEETS_ref = SHEETS;', gm);
+['2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12'].forEach(d => { todayFake = d; gm.checkDailyReminders(); });
+add('근력 공백 알림 5일째 1번만 · 그 밖의 알림 없음', [1, true], [msgs.length, /저항운동이 5일째/.test(msgs[0] || '')]);
 
 report(results);
