@@ -11,7 +11,7 @@
     ".github/pr-check/check.mjs": "f46a106634d3d7aa",
     ".github/pr-check/golden-lib.mjs": "9328572d3c183d85",
     ".github/workflows/pr-check.yml": "9fe4fe76a26788f1",
-    ".github/deploy-watch/watch.mjs": "ba7b1e2fa5a06a9a",
+    ".github/deploy-watch/watch.mjs": "a136977cf3d49d5a",
     "sw.js#공통 본문": "901ffb8981573569"
   }
 }
