@@ -611,7 +611,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-21-b (전체 점검 수정 + 워치 수신 끊김 알림. 짝: Code.gs 2026-12-21b)';
+const APP_BUILD_VERSION = '2026-12-23-a (인바디 제외 안내 확인 버튼 수정. 짝: Code.gs 2026-12-23a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1953,6 +1953,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-23-a','인바디 제외 안내 "확인"을 눌러도 안내가 사라지지 않던 문제 수정 — 채팅에서 올린 제외 기록의 한국 시각을 9시간 뒤로 잘못 읽던 것. 같은 이유로 "되돌리기"가 동기화 뒤 다시 제외로 돌아갈 수 있던 것도 함께 수정(Code.gs 2026-12-23a와 짝).'],
   ['2026-12-21-b','전체 점검 수정: 워치 수신이 12시간 넘게 끊기면 알림·대시보드 한 줄, 끊긴 날 걸음은 "집계 중단"으로 7일 평균에서 제외 · 체지방률 추세 부호 바로잡기(실제 날짜 간격, 목표 17%) · 섭취 판정은 주 평균(질병일만 제외) · 칼로리 준수에 하한 반영 · "체중 정체" 항목 삭제 · 골격근 보존 비율은 최근 7번 평균 · 아침 9시 알림은 기록 공백만 · 좁은 화면 넘침·다크 입력칸 수정. 짝: Code.gs 2026-12-21b'],
   ['2026-12-21-a','단백질 목표를 130~160g에서 140~160g으로, 점수 체크 하한을 120g에서 140g으로 올림(정희님 결정). 날짜 기준이라 12/21 이후 날짜·주에만 적용되고 그 전 점수·표시는 그대로예요(Code.gs 2026-12-21a와 짝).'],
   ['2026-12-11-a','월 점검일 표가 2027-03-20에서 끝나 그 뒤로 이번 주 목표 카드의 점검 신호등·"다음 점검까지" 안내가 사라지던 것 — 매월 20일을 올해+2년까지 자동으로 만들게 바꿈(앱 3종 점검, 정희님 "둘다 진행"). 계획선은 2027-03-09 마지막 점을 유지 목표로 계속 비교. 서버 변경 없음.'],
@@ -2426,7 +2427,7 @@ function mergeInbodyByDate_(existing, incoming, deletedMap){
   merged.forEach(m=>{
     const l = localByDate.get(m.date);
     if(!l || l===m) return;
-    if(String(l.excludeAt||'') > String(m.excludeAt||'')){ m.exclude = l.exclude; m.excludeReason = l.excludeReason; m.excludeAt = l.excludeAt; }
+    if(exAtMs_(l.excludeAt) > exAtMs_(m.excludeAt)){ m.exclude = l.exclude; m.excludeReason = l.excludeReason; m.excludeAt = l.excludeAt; }
   });
   // 2026-10-31-a: 인바디 유형(bodyType)은 한쪽이라도 값이 있으면 지워지지 않게 보존(앱 push·서버 pull 어느 쪽이 먼저여도 유지)
   const incomingByDate_ = new Map((incoming||[]).map(r=>[r.date, r]));
@@ -2456,16 +2457,22 @@ function inbodyStatusLineHtml_(){
 // 보류 상태(평균에 포함)는 이 패널에 더 이상 나열하지 않는다(표의 "보류" 배지로만 확인). 아직 결정 안 한 새 후보 카드(제외/유지/보류 질문)는 답이 필요한 항목이라 그대로 표시한다.
 // "확인" 기록은 이 기기에만 저장한다(기기마다 한 번씩 확인하면 됨, 서버 변경 없음).
 const EX_ACK_KEY_ = 'brc_exack_v1';
-function exAckGet_(){ try{ return localStorage.getItem(EX_ACK_KEY_); }catch(e){ return null; } }
-function exLatestDecisionAt_(excluded){ return (excluded||[]).reduce((m,r)=> String(r.excludeAt||'') > m ? String(r.excludeAt||'') : m, ''); }
+// 2026-12-23-a: 결정 시각은 글자가 아니라 실제 시각(ms)으로 비교한다. 채팅 업로드는 '…+09:00'(한국 시각), 앱은 '…Z'(세계표준시)로 적어서
+// 글자로 비교하면 한국 시각 쪽이 9시간 미래로 읽혀 "확인"을 눌러도 안내가 그대로 남았다.
+function exAtMs_(v){ const t = v ? Date.parse(v) : NaN; return isNaN(t) ? 0 : t; }
+let exAckMem_ = null; // 저장공간이 가득 차 기록을 못 남겨도, 열려 있는 동안은 확인한 것으로 본다
+function exAckGet_(){ if(exAckMem_) return exAckMem_; try{ return localStorage.getItem(EX_ACK_KEY_); }catch(e){ return null; } }
+function exLatestDecisionMs_(excluded){ return (excluded||[]).reduce((m,r)=> Math.max(m, exAtMs_(r.excludeAt)), 0); }
 function exHasUnseenExclusion_(excluded){
   if(!excluded || !excluded.length) return false;
   const ack = exAckGet_();
   if(ack === null || ack === undefined) return true;          // 한 번도 확인 안 함
-  return exLatestDecisionAt_(excluded) > ack;                 // 확인 이후 새로 제외가 확정됨
+  return exLatestDecisionMs_(excluded) > exAtMs_(ack);        // 확인 이후 새로 제외가 확정됨
 }
 function exAckConfirm(){
-  try{ localStorage.setItem(EX_ACK_KEY_, new Date().toISOString()); }catch(e){}
+  // 지금 화면에 보인 제외까지 확인한 것으로 기록(결정 시각이 이 기기 시계보다 늦어도 다시 뜨지 않게)
+  exAckMem_ = new Date(Math.max(Date.now(), exLatestDecisionMs_(sortedInbodyAll().filter(isExcluded_)))).toISOString();
+  try{ localStorage.setItem(EX_ACK_KEY_, exAckMem_); }catch(e){}
   render();
 }
 function renderExclusionPanel(){

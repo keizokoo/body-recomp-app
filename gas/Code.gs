@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-21b'; // [2026-12-21b] 전체 점검 수정(앱 2026-12-21-b와 짝): 워치 수신 끊김 알림(12시간, 30분마다 확인)·응답 watch(마지막 수신·집계 중단 날짜), 체지방률 추세 부호·날짜 간격·목표 17%, 아침 9시 알림은 공백 알림만(공백마다 1번)
+const CODE_VERSION_ = '2026-12-23a'; // [2026-12-23a] 인바디 제외 결정 시각(excludeAt)을 글자가 아닌 실제 시각으로 비교(앱 2026-12-23-a와 짝): 채팅이 적은 한국 시각(+09:00)이 9시간 미래로 읽혀 앱의 '되돌리기'가 무시되던 문제.
+// 이전: const CODE_VERSION_ = '2026-12-21b'; // [2026-12-21b] 전체 점검 수정(앱 2026-12-21-b와 짝): 워치 수신 끊김 알림(12시간, 30분마다 확인)·응답 watch(마지막 수신·집계 중단 날짜), 체지방률 추세 부호·날짜 간격·목표 17%, 아침 9시 알림은 공백 알림만(공백마다 1번)
 // 이전: const CODE_VERSION_ = '2026-12-21a'; // [2026-12-21a] 단백질 목표 140~160g·점수 하한 140g(앱 2026-12-21-a와 짝): proteinRuleFor_(date) 날짜 기준 함수 — weekStart·날짜가 2026-12-21 미만이면 옛 기준(하한 120g) 그대로라 과거 점수 불변. WEEKLY_SCORE_VERSION_ 2026-12-21. 텔레그램 단백질 문구도 날짜별.
 // 이전: const CODE_VERSION_ = '2026-12-09d'; // [2026-12-09d] 시트 쓰기 차례 지키기(앱 변경 없음, 앱 2026-12-09-a와 짝): 앱 저장(doPost)·?push도 인박스·워치와 같은 스크립트 잠금(withWriteLock_, 5초) — 못 얻으면 쓰지 않고 busy로 답해 앱이 자동 재시도. 두 실행이 겹치면 새 행이 사라지거나 다른 날 행을 덮던 문제(기준값 테스트 ⑦로 재현)
 // 이전: const CODE_VERSION_ = '2026-12-09c'; // [2026-12-09c] 워치 데이터 활용 3종(앱 2026-12-09-a와 짝): Meta monthlyEnergy(실제 소비 칼로리, 28일·9,400/1,800·범위 ±2배 흔들림)·whatWorked(좋은 주 절반 vs 나머지, 8주부터)·sleepNights(겹친 수면 조각 합친 밤별 요약) — 매월 20일 10시 이후 자동, ?monthlyCalc=1 지금 계산, doGet insights로 앱에 전달. 점수·기존 탭 변경 없음
@@ -917,6 +918,11 @@ function toIsoStr_(v){
   if(v && typeof v.toISOString === 'function') return v.toISOString(); // Date(시트가 날짜로 바꾼 값 포함)
   return v === null || v === undefined ? '' : String(v);
 }
+/** 제외 결정 시각 → 초 단위 숫자(없거나 못 읽으면 0) */
+function excludeAtSec_(v){
+  const t = Date.parse(toIsoStr_(v));
+  return isNaN(t) ? 0 : Math.floor(t / 1000);
+}
 /**
  * 들어오는 인바디 배열을 시트에 쓰기 전에 정리(원본 배열은 건드리지 않고 복사본 반환).
  * ① exclude를 정하면서 excludeAt이 없으면(채팅이 보낸 제외) 지금 시각을 기록
@@ -937,8 +943,8 @@ function normalizeIncomingInbody_(ss, rows){
     if(existing === null) existing = readSheet_(ss, SHEETS.inbody);
     const prev = existing.filter(x => x.date === out.date)[0];
     if(prev && prev.excludeAt){
-      const incomingAt = toIsoStr_(out.excludeAt).slice(0, 19);
-      const prevAt = toIsoStr_(prev.excludeAt).slice(0, 19);
+      const incomingAt = excludeAtSec_(out.excludeAt); // 2026-12-23a: '…+09:00'과 '…Z'가 섞여도 실제 시각으로 비교
+      const prevAt = excludeAtSec_(prev.excludeAt);
       if(!(incomingAt > prevAt)){
         out.exclude = prev.exclude;
         out.excludeReason = prev.excludeReason;
