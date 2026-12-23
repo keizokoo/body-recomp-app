@@ -7,6 +7,7 @@
  *            ⑥ 워치 자동 수신(2026-12-08a·b): 받은 본문 정리·심박 구간·수면 단계·운동 칼로리(calc.py exercise_kcal과 같은 값)·비교표
  *            ⑦ 워치 데이터 활용 3종(2026-12-09c): 밤별 수면 합치기·실제 소비 칼로리·효과 분석 나누기·근력 추천 조건(앱)
  *            ⑪ 2026-12-21-b 전체 점검 수정: 추세 부호·섭취 판정·칼로리 하한·골격근 7번 평균·워치 끊김 알림·공백 알림 횟수
+ *            ⑫ 2026-12-23-a 인바디 제외 안내 확인·되돌리기: 한국 시각(+09:00)과 세계표준시(Z)가 섞여도 실제 시각으로 비교
  *            ③ 같은 주에 대해 앱(flexWeekStats_)과 서버의 근력·인정 유산소 횟수 일치(반복되던 "앱·서버 점수 다름" 재발 방지)
  */
 import vm from 'node:vm';
@@ -419,5 +420,25 @@ gm.readSheet_ = (ss, def) => def === gm.SHEETS_ref.inbody ? [{ date: todayFake, 
 vm.runInContext('var SHEETS_ref = SHEETS;', gm);
 ['2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12'].forEach(d => { todayFake = d; gm.checkDailyReminders(); });
 add('근력 공백 알림 5일째 1번만 · 그 밖의 알림 없음', [1, true], [msgs.length, /저항운동이 5일째/.test(msgs[0] || '')]);
+
+// ⑫ 인바디 제외: 채팅이 '+09:00'으로 적은 제외(1시간 전)도 "확인" 한 번에 안내가 사라지고, 새 제외가 생기면 다시 뜬다
+const exA = await withApp('index.html', page => page.evaluate(() => {
+  const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 19) + '+09:00';
+  const row = (date, at) => ({ date, weight: 70, muscle: 32, fat: 14, fatPct: 20, exclude: true, excludeReason: '가짜 예시', excludeAt: at });
+  const shown = () => renderExclusionPanel().includes('exAckConfirm()');
+  localStorage.removeItem(EX_ACK_KEY_); state.meals = []; state.workouts = [];
+  state.inbody = [row('2027-01-04', kst(Date.now() - 3600000))];
+  const out = [shown()]; exAckConfirm(); out.push(shown());
+  state.inbody.push(row('2027-01-05', new Date(Date.now() + 1000).toISOString())); out.push(shown());
+  exAckConfirm(); out.push(shown());
+  // 되돌리기(방금, Z) vs 시트의 옛 제외(1시간 전, +09:00) → 되돌리기가 남는다
+  const m = mergeInbodyByDate_([{ date: '2027-01-04', weight: 70, exclude: null, excludeReason: null, excludeAt: new Date().toISOString() }], [row('2027-01-04', kst(Date.now() - 3600000))], {});
+  return [out, m[0].exclude];
+}));
+add('제외 안내: 확인하면 사라지고 새 제외 때만 다시 뜸 · 앱 병합에서 되돌리기 유지', [[true, false, true, false], null], exA);
+const gx = loadGas('gas/Code.gs');
+gx.readSheet_ = () => [{ date: '2027-01-04', exclude: true, excludeReason: '가짜 예시', excludeAt: '2027-01-04T07:42:30+09:00' }];
+const exS = at => gx.normalizeIncomingInbody_({}, [{ date: '2027-01-04', exclude: null, excludeReason: null, excludeAt: at }])[0].exclude;
+add('서버: 제외보다 늦은 되돌리기는 반영, 이른 것은 무시', [null, true], [exS('2027-01-04T05:00:00.000Z'), exS('2027-01-03T20:00:00.000Z')]);
 
 report(results);
