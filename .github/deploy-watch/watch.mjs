@@ -86,8 +86,9 @@ function explainBad(status, finalUrl, body) {
     return { cause: '배포기의 구글 권한 승인이 풀림', todo: OPEN + 'deployAll ▶ 실행 → 권한 허용' };
   if (/too many times|too much computer time|too many simultaneous|quota|너무 (자주|많이)/i.test(all))
     return { cause: '구글 하루 사용 한도 초과', todo: '없음(24시간 안에 저절로 풀림). 급하면 Claude에게 이 메시지 전달' };
-  if (status === 403 && /you need access|access denied|액세스 권한이 필요|액세스가 거부/i.test(all)) // 2026-12-23 실제 화면: Drive "Access Denied · You need access"
-    return { cause: '구글이 배포기 웹앱 접속을 "권한 없음"으로 막음(403)', todo: OPEN + '배포 → 배포 관리 → 연필 → 액세스 권한 "모든 사용자" → 버전 "새 버전" → 배포, 이어서 deployAll ▶ 실행 로그를 캡처해 Claude에게' };
+  // 2026-12-23 실제 화면: Drive "Access Denied · You need access". 액세스 권한은 "모든 사용자" 그대로였고, 12/24 deployAll 실행 → 권한 허용으로 풀림
+  if (status === 403 && /you need access|access denied|액세스 권한이 필요|액세스가 거부/i.test(all))
+    return { cause: '구글이 배포기 웹앱 접속을 "권한 없음"으로 막음(403, 배포기 권한이 풀렸을 가능성)', todo: OPEN + 'deployAll ▶ 실행 → 권한 창이 뜨면 허용. 그래도 계속되면 실행 로그를 캡처해 Claude에게' };
   if (/script function not found|함수를 찾을 수 없/i.test(all))
     return { cause: '배포된 배포기 웹앱이 옛 버전(doGet 없음)', todo: OPEN + '배포 → 배포 관리 → 연필 → 버전 "새 버전" → 배포' };
   if (/(Syntax|Reference|Type|Range)Error|구문 오류/i.test(all))
