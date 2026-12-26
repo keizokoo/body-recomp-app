@@ -441,4 +441,40 @@ gx.readSheet_ = () => [{ date: '2027-01-04', exclude: true, excludeReason: '가�
 const exS = at => gx.normalizeIncomingInbody_({}, [{ date: '2027-01-04', exclude: null, excludeReason: null, excludeAt: at }])[0].exclude;
 add('서버: 제외보다 늦은 되돌리기는 반영, 이른 것은 무시', [null, true], [exS('2027-01-04T05:00:00.000Z'), exS('2027-01-03T20:00:00.000Z')]);
 
+// ⑬ 2026-12-26 자동 요약(가짜 예시). 인바디 16번: 체중 80→… 하루 −0.1kg, 골격근 30 고정, 체지방 20 고정, 마지막 다음 날은 제외 확정.
+//    손계산: 최신 3/16 78.5kg(직전 78.6 → −0.1). 최근 7번(3/10~16) 평균 (79.1…78.5)=78.8, 직전 7번(3/3~9) 79.5 → −0.7.
+{
+  const rows = Array.from({ length: 16 }, (_, i) => ({ date: addDays('2027-03-01', i), weight: Math.round((80 - 0.1 * i) * 10) / 10, muscle: 30, fat: 20, fatPct: 25 }));
+  rows.push({ date: '2027-03-17', weight: 60, muscle: 20, fat: 30, fatPct: 50, exclude: true });
+  const meals = [{ date: '2027-03-17', calories: 1000, protein: 80, carbs: 90 }, { date: '2027-03-17', calories: 800, protein: 70, carbs: 60, estimated: 'TRUE' }];
+  const mk = (extra = {}) => {
+    const store = { inboxDataAt: new Date(Date.now() - 25 * 60000).toISOString(), inboxDataDate: '2027-03-17', inboxAnalysisAt: new Date(Date.now() - 3 * 3600000).toISOString(), inboxPendingCount: '1' };
+    const meta = {}, sent = [];
+    const g = loadGas('gas/Code.gs', {
+      PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = String(v); } }) },
+      LockService: { getScriptLock: () => ({ tryLock: () => !extra.busy, releaseLock: () => {} }) },
+      Utilities: { formatDate: (d, tz, f) => (f === 'M/d HH:mm' ? '3/17 09:00' : '2027-03-17T12:00:00+09:00') },
+    });
+    vm.runInContext('var SHEETS_ref = SHEETS;', g);
+    g.sendTelegramMessage_ = t => sent.push(t);
+    g.readSheet_ = (ss, def) => def === g.SHEETS_ref.inbody ? rows.slice() : def === g.SHEETS_ref.meals ? meals : [];
+    g.archiveReportBeforeOverwrite_ = () => {};
+    g.setMeta_ = (ss, k, v) => { if (extra.fail) throw new Error('가짜 저장 실패'); meta[k] = v; };
+    return { g, store, meta, sent };
+  };
+  const a = mk(); a.g.checkAnalysisLag_({}); a.g.checkAnalysisLag_({});
+  const t = String(a.meta.aiAnalysis || '');
+  add('자동 요약: 저장하고 경고 없음 · +09:00 · 대기 건수 0', [true, '2027-03-17T12:00:00+09:00', 0, 0], [t.startsWith('[자동 요약]'), a.meta.aiAnalysisDate, a.sent.length, a.g.getInboxStatus_().pendingCount]);
+  add('자동 요약: 인바디·7번 평균·식단 합계(추정)·운동 없음·제외 표시', [true, true, true, true, true], [
+    t.includes('인바디 3/16 (직전 3/15 대비): 체중 78.5kg (−0.1kg)'), t.includes('최근 7번 평균 (직전 7번 평균 대비): 체중 78.8kg (−0.7kg)'),
+    t.includes('식단 3/17 (추정 포함): 1,800kcal · 단백질 150g · 탄수 150g'), t.includes('운동 3/17: 기록 없음'), t.includes('3/17 측정은 제외 확정')]);
+  add('자동 요약: 목표·신호등·경고·권고 문장 없음', false, /목표|신호|🟢|🟡|🔴|⚠|권장|추천|하세요|해 ?주세요/.test(t));
+  const f = mk({ fail: true }); f.g.checkAnalysisLag_({}); f.g.checkAnalysisLag_({});
+  add('자동 요약 저장 실패 → 기존 경고 1번', [1, true], [f.sent.length, /갱신 누락 의심/.test(f.sent[0] || '')]);
+  const b = mk({ busy: true }); b.g.checkAnalysisLag_({});
+  add('다른 기록 정리 중이면 다음 1분에 다시(경고·저장 없음)', [0, null], [b.sent.length, b.meta.aiAnalysis || null]);
+  const c = mk(); c.store.inboxAnalysisAt = new Date(Date.now() - 27 * 60000).toISOString(); c.g.checkAnalysisLag_({});
+  add('데이터 2분 전에 온 Claude 분석은 덮지 않음', [null, 0], [c.meta.aiAnalysis || null, c.sent.length]);
+}
+
 report(results);
