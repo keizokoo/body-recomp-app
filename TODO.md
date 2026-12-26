@@ -3,6 +3,7 @@
 "이어서 작업"이라고 할 때만 이 목록을 처리한다(다른 요청이면 그 요청만). 끝난 항목은 삭제한다. 본문의 "이 파일·위 주의점·▶ 칸"은 `CLAUDE.md`를 가리킬 수 있다.
 
 - [Claude 참고] 폰 확인 항목(`cf_ux_body`·`cf_record_body`)은 마이라이프 「Claude 확인함」에 있음 — 결과는 마이라이프 시트 '확인함' 탭. 사용 편의 2차·3차는 1차 확인 뒤 정희님 지시로.
+- [Claude] 자동 요약(조건 있음: 분석 없이 식단·인바디가 올라온 날 뒤): Meta `aiAnalysis`가 `[자동 요약]`으로 시작하고 시트 값과 맞는지 확인.
 - [Claude] 12/20 11시 뒤 월간 레포트 확인(Drive '바디리컴포지션 월간점검' 12월 파일): ① "1개월 전" 열이 11/20(7번 평균)인지 ② Section 8이 서버 값(Meta monthlyEnergy·whatWorked)인지 ③ Meta `sleepNights`가 생겼는지. 10/20 기준이거나 Section 8이 옛 방식이면 옛 스킬로 돈 것 → 설치 다시 안내.
 - [Claude] Drive "바디리컴포지션 정적 레퍼런스"의 시트 구조(InBody 열)에 2026-12-05-f 새 8칸(inbodyScore·bmi·whr·visceral·legLevel·muscleMass·bodyShape·balance)을 반영 — 이 Drive 커넥터는 직접 만들지 않은 파일을 못 고칠 수 있어, 안 되면 정희님께 붙여넣을 문단을 드림. 다음에 레퍼런스를 고칠 일이 있을 때 같이.
 
