@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<meta name="theme-color" content="#7C5CFC">
+<meta name="theme-color" content="#F2F2F7">
 <style>
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css');
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
@@ -550,6 +550,57 @@ textarea.ai-textarea:focus{outline:none; border-color:var(--c-gauge-from);}
 table.data-table td{white-space:nowrap;}
 table.data-table td.wrap-ok, table.data-table td .ex-reason{white-space:normal;}
 </style>
+<style id="uxStyle">
+/* 2026-12-27-a 쉬운 화면 개편(정희님 확정 시안): 아래 메뉴 4개(폭 600px부터 왼쪽), 머니트레일과 같은 색·모양, 폴드8 두 화면 */
+html:not([data-palette]){--bg:#F2F2F7; --panel:#FFFFFF; --panel-alt:#F7F7FA; --border:rgba(60,60,67,.14); --border-soft:rgba(60,60,67,.09); --text:#1C1C1E; --text-dim:#636366; --text-faint:#8E8E93; --c-grid:#E9E9EE; --c-track:#E5E5EA;
+  --grad-1:linear-gradient(120deg,#007AFF,#007AFF); --c-gauge-from:#007AFF; --c-gauge-to:#007AFF; --c-ring-from:#007AFF; --c-accent:#007AFF; --gauge-value-color:#007AFF; --eyebrow-bg:rgba(0,122,255,.1); --eyebrow-text:#0062CC; --accent-strong-text:#0062CC; --shadow-glow:none;}
+html:not([data-palette])[data-theme="dark"]{--bg:#000000; --panel:#1C1C1E; --panel-alt:#2C2C2E; --border:rgba(84,84,88,.6); --border-soft:rgba(84,84,88,.35); --text:#FFFFFF; --text-dim:#AEAEB2; --text-faint:#8E8E93; --c-grid:#2C2C2E; --c-track:#2C2C2E;
+  --grad-1:linear-gradient(120deg,#0A84FF,#0A84FF); --c-gauge-from:#0A84FF; --c-gauge-to:#0A84FF; --c-ring-from:#0A84FF; --c-accent:#0A84FF; --gauge-value-color:#0A84FF; --eyebrow-bg:rgba(10,132,255,.2); --eyebrow-text:#6CB6FF; --accent-strong-text:#6CB6FF;}
+html:not([data-palette]) .blob{display:none;}
+.card{box-shadow:none;}
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom));}
+.shell{padding:0 14px;}
+header.topbar{padding:14px 0 2px;}
+.topbar-inner{flex-wrap:nowrap; gap:8px;}
+header.topbar h1{font-size:26px; letter-spacing:-.5px; white-space:nowrap;}
+.topbar-actions{align-items:center; gap:6px; min-width:0;}
+.ux-ib{width:40px; height:40px; flex:0 0 40px; border:1px solid var(--border); border-radius:12px; background:var(--panel); color:var(--text); display:flex; align-items:center; justify-content:center; cursor:pointer;}
+.ux-ib[aria-current]{color:var(--c-accent); border-color:var(--c-accent);}
+.ux-ib svg,.ux-nav svg{width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;}
+.ux-nav{position:fixed; left:0; right:0; bottom:0; z-index:40; display:flex; background:var(--panel); border-top:1px solid var(--border); padding:4px 0 calc(4px + env(safe-area-inset-bottom));}
+.ux-nav button{flex:1; min-height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; background:none; border:0; color:var(--text-faint); font-size:11px; font-weight:600; cursor:pointer;}
+.ux-nav button[aria-current]{color:var(--c-accent);}
+.ux-seg{display:flex;}
+.ux-seg button{flex:1; min-height:40px; border:0; background:rgba(127,127,135,.16); color:var(--text); font-size:13.5px; font-weight:600; cursor:pointer;}
+.ux-seg button:first-child{border-radius:12px 0 0 12px;} .ux-seg button:last-child{border-radius:0 12px 12px 0;}
+.ux-seg button[aria-pressed="true"]{background:var(--c-accent); color:var(--btn-primary-fg);}
+main{gap:14px; padding-top:10px;}
+.ux-2,.ux-col{display:flex; flex-direction:column; gap:14px; min-width:0;}
+.ux-today{padding:2px 16px;}
+.ux-today button{display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; min-height:46px; background:none; border:0; border-top:1px solid var(--border-soft); color:var(--c-accent); font-size:14px; font-weight:700; text-align:left; cursor:pointer;}
+.ux-today button:first-child{border-top:0;}
+.ux-clamp{max-height:5.2em; overflow:hidden;}
+.ux-more{margin-top:8px; min-height:40px; padding:0 14px; border:1px solid var(--border); border-radius:99px; background:var(--panel); color:var(--c-accent); font-weight:700; font-size:13px; cursor:pointer;}
+.ux-sheet{position:fixed; inset:0; z-index:60; background:var(--backdrop); display:flex; align-items:flex-end; justify-content:center;}
+.ux-sheet>div{background:var(--panel); color:var(--text); width:100%; max-width:480px; max-height:85dvh; overflow:auto; border-radius:20px 20px 0 0; padding:18px 18px calc(18px + env(safe-area-inset-bottom));}
+.ux-line{display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid var(--border-soft); font-size:14px;}
+.ux-close{width:100%; min-height:46px; margin-top:12px; border:0; border-radius:12px; background:var(--c-accent); color:var(--btn-primary-fg); font-weight:700; font-size:14px; cursor:pointer;}
+.ux-body{display:block; width:100%; max-width:300px; margin:0 auto;}
+.ux-body .base{fill:rgba(127,127,135,.24);} .ux-body [data-part]{cursor:pointer; outline:none;} .ux-body [data-part] path{stroke:var(--panel); stroke-width:.9; stroke-linejoin:round;}
+.ux-body .sel path{stroke:var(--text); stroke-width:1.4;} .ux-body text{font-size:10px; fill:var(--text-dim);}
+.ux-parts button{display:grid; grid-template-columns:10px 1fr auto; gap:8px; align-items:center; width:100%; min-height:44px; background:none; border:0; border-top:1px solid var(--border-soft); color:var(--text); font-size:14px; text-align:left; cursor:pointer;}
+.ux-parts button[aria-pressed="true"]{font-weight:700; color:var(--c-accent);} .ux-parts i{width:10px; height:10px; border-radius:50%;}
+@media(min-width:600px){
+  body{padding-bottom:20px; padding-left:80px;}
+  .ux-nav{top:0; right:auto; width:80px; flex-direction:column; justify-content:flex-start; border-top:0; border-right:1px solid var(--border); padding-top:12px;}
+  .ux-nav button{flex:0 0 auto; min-height:58px;}
+}
+@media(min-width:640px){
+  .ux-2{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); align-items:start;}
+  .ux-2 :is(.chart-grid,.hero-goals,.sw-grid,.day-cols){grid-template-columns:1fr;}
+}
+@media print{.ux-nav{display:none !important;} body{padding:0;}}
+</style>
 </head>
 <body>
 <div class="blob blob-1"></div><div class="blob blob-2"></div><div class="blob blob-3"></div>
@@ -611,7 +662,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-26-a (분석이 빠지면 서버 자동 요약 표시. 짝: Code.gs 2026-12-26a)';
+const APP_BUILD_VERSION = '2026-12-27-a (쉬운 화면 개편: 아래 메뉴 4개, 홈 지금 할 것, 몸 그림. 짝: Code.gs 2026-12-26a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1921,7 +1972,8 @@ function setTheme(t){
 /* 2026-10-30-f 앱 색상 7종 — 머니트레일과 같은 구성. 값이 ''이면 기본(바이올렛 민트). */
 const PALETTE_KEY = 'body_recomp_palette_v1';
 const PALETTES = [
-  {id:'', name:'현재 바이올렛', css:'linear-gradient(120deg,#7C5CFC,#17D9B4)'},
+  {id:'', name:'기본 블루', css:'#007AFF'},
+  {id:'violet', name:'바이올렛', css:'linear-gradient(120deg,#7C5CFC,#17D9B4)'},
   {id:'ocean', name:'오션 블루', css:'linear-gradient(120deg,#2F7BEA,#12B8D6)'},
   {id:'forest', name:'포레스트 그린', css:'linear-gradient(120deg,#1E9E6A,#8CCB3B)'},
   {id:'sunset', name:'선셋 오렌지', css:'linear-gradient(120deg,#F2683C,#FFB648)'},
@@ -1931,7 +1983,7 @@ const PALETTES = [
 ];
 function getPalette(){ try{ const p = localStorage.getItem(PALETTE_KEY) || ''; return PALETTES.some(x=>x.id===p) ? p : ''; }catch(e){ return ''; } }
 /* 2026-10-30-g: 휴대폰 최상단 상태바(브라우저 theme-color)가 보라색으로 고정돼 앱 색상을 바꿔도 안 변하던 문제 수정. [라이트, 다크] */
-const PALETTE_THEME_COLOR = {'':['#7C5CFC','#7C5CFC'], ocean:['#2F7BEA','#2F7BEA'], forest:['#1E9E6A','#1E9E6A'], sunset:['#F2683C','#F2683C'], mono:['#18181B','#000000'], 'mono-violet':['#7C5CFC','#7C5CFC'], 'mono-amber':['#F5A524','#F5A524']};
+const PALETTE_THEME_COLOR = {'':['#F2F2F7','#000000'], violet:['#7C5CFC','#7C5CFC'], ocean:['#2F7BEA','#2F7BEA'], forest:['#1E9E6A','#1E9E6A'], sunset:['#F2683C','#F2683C'], mono:['#18181B','#000000'], 'mono-violet':['#7C5CFC','#7C5CFC'], 'mono-amber':['#F5A524','#F5A524']};
 function updateThemeColorMeta_(){
   try{
     const pair = PALETTE_THEME_COLOR[getPalette()] || PALETTE_THEME_COLOR[''];
@@ -1953,6 +2005,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-a','쉬운 화면 개편: 아래 메뉴 홈·변화·운동·기록(펼친 화면은 왼쪽), 설정·기록 추가는 위로, 홈 맨 위 "지금 할 것", 부위별 회복 몸 그림, 폰 뒤로 가기는 창만 닫기, Claude 분석 접기, 지난 1차·2차 목표 화면 삭제'],
   ['2026-12-26-a','식단·인바디만 올라오고 Claude 분석이 없으면 20분 뒤 서버가 시트 값으로 "[자동 요약]"을 적어요(경고 알림 대신, 저장에 실패할 때만 알림). 나중에 올린 Claude 분석은 그대로 덮어써요(Code.gs 2026-12-26a와 짝).'],
   ['2026-12-23-a','인바디 제외 안내 "확인"을 눌러도 안내가 사라지지 않던 문제 수정 — 채팅에서 올린 제외 기록의 한국 시각을 9시간 뒤로 잘못 읽던 것. 같은 이유로 "되돌리기"가 동기화 뒤 다시 제외로 돌아갈 수 있던 것도 함께 수정(Code.gs 2026-12-23a와 짝).'],
   ['2026-12-21-b','전체 점검 수정: 워치 수신이 12시간 넘게 끊기면 알림·대시보드 한 줄, 끊긴 날 걸음은 "집계 중단"으로 7일 평균에서 제외 · 체지방률 추세 부호 바로잡기(실제 날짜 간격, 목표 17%) · 섭취 판정은 주 평균(질병일만 제외) · 칼로리 준수에 하한 반영 · "체중 정체" 항목 삭제 · 골격근 보존 비율은 최근 7번 평균 · 아침 9시 알림은 기록 공백만 · 좁은 화면 넘침·다크 입력칸 수정. 짝: Code.gs 2026-12-21b'],
@@ -2050,7 +2103,7 @@ try{ localStorage.removeItem(LS_KEYS.notif); localStorage.removeItem('brc_notif_
 function toggleMounjaroTab(){
   state.showMounjaro = !state.showMounjaro;
   localStorage.setItem('brc_show_mounjaro_v1', state.showMounjaro ? '1' : '0');
-  if(!state.showMounjaro && state.tab==='mounjaro') state.tab = 'dashboard';
+  if(!state.showMounjaro && state.changeSeg==='mj') state.changeSeg = 'graph';
   render();
 }
 function toggleExpand(id){ state.expandedTables[id] = !state.expandedTables[id]; render(); }
@@ -3585,27 +3638,27 @@ function renderGoalTrackerCard_(){
 /* =========================================================
    렌더링
 ========================================================= */
+const UX_ICONS_ = {
+  home:'<path d="M4 11.5 12 5l8 6.5V20h-5v-5H9v5H4z"/>', change:'<path d="M4 17l5-5 4 3 7-8M15 7h5v5"/>',
+  workout:'<path d="M3 12h18M6 8v8M9 9v6M15 9v6M18 8v8"/>', log:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  settings:'<path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/>', plus:'<path d="M12 5v14M5 12h14"/>'
+};
+function uxIcon_(n){ return `<svg viewBox="0 0 24 24" aria-hidden="true">${UX_ICONS_[n]}</svg>`; }
+const UX_TABS_ = [['dashboard','home','홈'],['change','change','변화'],['workout','workout','운동'],['log','log','기록']];
 function HEADER_TEMPLATE(){
+  const title = state.tab==='settings' ? '설정' : (UX_TABS_.find(t=>t[0]===state.tab)||UX_TABS_[0])[2];
   return `
     <header class="topbar"><div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 19V9M12 19V4M20 19v-6"/></svg>
-        </div>
-        <div><h1>바디 리컴포지션</h1></div>
-      </div>
+      <h1>${title}</h1>
       <div class="topbar-actions">
         <span class="${topSyncBadgeClass_()}" id="top-sync-badge" onclick="showSyncDetail_()" style="cursor:pointer;" title="눌러서 동기화 상세 보기"><span class="sync-dot"></span><span id="top-sync-badge-text">${topSyncBadgeText_()}</span></span>
-        <div class="theme-toggle-mini no-print" role="group" aria-label="화면 테마">
-          <button class="${state.theme==='light'?'active':''}" onclick="setTheme('light')" title="라이트 모드" aria-label="라이트 모드">☀️</button>
-          <button class="${state.theme==='dark'?'active':''}" onclick="setTheme('dark')" title="다크 모드" aria-label="다크 모드">🌙</button>
-        </div>
+        <button type="button" class="ux-ib no-print" onclick="openModal('inbody')" aria-label="기록 추가">${uxIcon_('plus')}</button>
+        <button type="button" class="ux-ib no-print" onclick="setTab('settings')" aria-label="설정" ${state.tab==='settings'?'aria-current="page"':''}>${uxIcon_('settings')}</button>
       </div>
-    </div>
-    <nav class="tabs">
-      ${tabBtn('dashboard','대시보드')}${tabBtn('workout','운동')}${state.showMounjaro?tabBtn('mounjaro','추적관리'):''}${tabBtn('goal','목표')}${tabBtn('log','일별 기록')}${tabBtn('settings','설정')}
+    </div></header>
+    <nav class="ux-nav" aria-label="메뉴">
+      ${UX_TABS_.map(([k,ic,label])=>`<button type="button" onclick="setTab('${k}')" ${state.tab===k?'aria-current="page"':''}>${uxIcon_(ic)}${label}</button>`).join('')}
     </nav>
-    </header>
   `;
 }
 function render(){
@@ -3639,11 +3692,17 @@ function render(){
   // 같은 이유로 자동 동기화 등으로 render가 불릴 때마다 팝업이 겹겹이 쌓이던 것도 함께 해결.
   document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
   if(modalState.open) renderModal();
+  uxBackGuard_();
   const af = document.querySelector('[data-autofocus="1"]');
   if(af){ af.focus(); af.select && af.select(); }
 }
-function tabBtn(key,label){ return `<button class="${state.tab===key?'active':''}" onclick="setTab('${key}')">${label}</button>`; }
-function setTab(t){ state.tab=t; render(); }
+/* 예전 탭 이름(goal·mounjaro)은 '변화' 안의 칸으로 바꿔 연다 */
+function setTab(t){
+  if(t==='goal'){ state.changeSeg='goal'; t='change'; }
+  if(t==='mounjaro'){ state.changeSeg='mj'; t='change'; }
+  const moved = state.tab!==t; state.tab=t; render(); if(moved) window.scrollTo(0,0);
+}
+function setChangeSeg_(k){ state.changeSeg=k; render(); }
 function openModal(kind){ modalState.mqPick=null; modalState.mqQuery=''; modalState.open=true; modalState.kind=kind||'inbody'; modalState.status='manual'; modalState.form={date:todayISO()}; modalState.error=''; modalState.editId=null; modalState.volDirty=false; modalState.origVolume=null; modalState.exerciseRows = modalState.kind==='workout' ? [{}] : []; modalState.workoutJsonText=''; render(); }
 function closeModal(){ modalState.open=false; render(); }
 /* 2026-12-05-g: 인바디 앱 캡처 읽기(2026-12-05-c~f) 삭제 — 정희님 결정: 인바디는 Claude 채팅으로 기록. 아래 추가 항목·유형 버튼·수기 입력은 그대로. */
@@ -3781,12 +3840,13 @@ function editMealByDate(date){
 }
 
 function renderTab(){
-  if(state.tab==='dashboard') return renderDashboard();
+  if(state.tab==='dashboard') return renderDashboard('home');
+  if(state.tab==='change') return renderChange_();
   if(state.tab==='workout') return renderWorkoutTab();
   if(state.tab==='log') return renderLog();
-  if(state.tab==='mounjaro') return renderMounjaro();
-  if(state.tab==='goal') return renderGoal();
-  if(state.tab==='report'){ state.tab='dashboard'; return renderDashboard(); } // 2026-11-09: 리포트 탭 삭제(저장돼 있던 탭 값이 'report'여도 대시보드로)
+  if(state.tab==='mounjaro'){ state.tab='change'; state.changeSeg='mj'; return renderChange_(); }
+  if(state.tab==='goal'){ state.tab='change'; state.changeSeg='goal'; return renderChange_(); }
+  if(state.tab==='report'){ state.tab='dashboard'; return renderDashboard('home'); } // 2026-11-09: 리포트 탭 삭제(저장돼 있던 탭 값이 'report'여도 대시보드로)
   if(state.tab==='settings') return renderSettings();
   return '';
 }
@@ -5337,20 +5397,6 @@ function renderWorkoutTab(){
   const sortedW = [...workouts].sort((a,b)=>b.date.localeCompare(a.date));
 
   return `
-    <section class="card">
-      <div class="section-label good">${secNum('W2')}스마트 인사이트 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 운동 데이터 기반 자동 분석</span></div>
-      <div class="alert-list">
-        ${insights.map(a => `
-          <div class="alert-item ${a.tone==='warn'?'tone-warn-item':a.tone==='good'?'tone-good-item':''}">
-            <div class="alert-icon tone-${a.tone}">${a.tone==='warn'?ICONS.up:a.tone==='good'?ICONS.down:ICONS.target}</div>
-            <div class="alert-body">
-              <div class="alert-title tone-${a.tone}">${a.title}${a.tag ? ` <span style="font-size:12px; font-weight:700; padding:1px 6px; border-radius:8px; background:var(--panel-alt); color:var(--text-dim); white-space:nowrap;">${a.tag}</span>` : ''}</div>
-              <div class="alert-detail">${a.detail}</div>
-            </div>
-          </div>`).join('')}
-      </div>
-    </section>
-
     ${renderWeeklyPlanSection(workouts)}
 
     <section class="card">
@@ -5372,11 +5418,26 @@ function renderWorkoutTab(){
           : `<div class="sl-cap2" style="margin-top:8px;">최근 21일 볼륨 기록 없음</div>`;
         const rowsT = recovery.map(r => `<tr><td style="text-align:left; font-family:var(--font-body);">${partDot(r.part)} ${r.part}</td><td style="text-align:left; font-family:var(--font-body);">${r.label}</td><td>${r.daysElapsed===null ? '기록 없음' : r.daysElapsed===0 ? '오늘' : r.daysElapsed+'일 전'}</td><td>${pct(r.part)}%</td></tr>`).join('');
         return `<div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap;"><b style="font-size:14px;">${sumTxt}</b><span class="dim" style="font-size:12px;">${oldest ? '가장 오래: '+oldest+' '+maxD+'일' : ''}</span></div>
+        ${uxBodyMap_(recovery, workouts)}
         ${barHtml}
         <details class="sl-more" style="margin-top:10px;"><summary><span>부위별 상세</span></summary>
           <div style="overflow-x:auto; margin-top:6px;"><table class="data-table"><thead><tr><th style="text-align:left">부위</th><th style="text-align:left">회복</th><th>최근</th><th>21일 비중</th></tr></thead><tbody>${rowsT}</tbody></table></div>
         </details>`;
       })()}
+    </section>
+
+    <section class="card">
+      <div class="section-label good">${secNum('W2')}스마트 인사이트 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 운동 데이터 기반 자동 분석</span></div>
+      <div class="alert-list">
+        ${insights.map(a => `
+          <div class="alert-item ${a.tone==='warn'?'tone-warn-item':a.tone==='good'?'tone-good-item':''}">
+            <div class="alert-icon tone-${a.tone}">${a.tone==='warn'?ICONS.up:a.tone==='good'?ICONS.down:ICONS.target}</div>
+            <div class="alert-body">
+              <div class="alert-title tone-${a.tone}">${a.title}${a.tag ? ` <span style="font-size:12px; font-weight:700; padding:1px 6px; border-radius:8px; background:var(--panel-alt); color:var(--text-dim); white-space:nowrap;">${a.tag}</span>` : ''}</div>
+              <div class="alert-detail">${a.detail}</div>
+            </div>
+          </div>`).join('')}
+      </div>
     </section>
 
     ${renderPullupCard_()}
@@ -5575,7 +5636,17 @@ function workoutRow(w){
     </div>
   </div>`;
 }
-function renderDashboard(){
+function renderChange_(){
+  let seg = state.changeSeg || 'graph';
+  if(seg==='mj' && !state.showMounjaro) seg = 'graph';
+  const segs = [['graph','그래프'],['goal','목표·점검']].concat(state.showMounjaro?[['mj','추적관리']]:[]);
+  const head = `<div class="ux-seg no-print">${segs.map(([k,t])=>`<button type="button" aria-pressed="${seg===k}" onclick="setChangeSeg_('${k}')">${t}</button>`).join('')}</div>`;
+  if(seg==='mj') return head + renderMounjaro();
+  if(seg==='goal') return head + renderGoal() + renderDashboard('check');
+  return head + renderDashboard('graph');
+}
+function renderDashboard(view){
+  view = view || 'home';
   const {insights, last, ma, goalStatus} = computeInsights();
   // 2026-08-04: 동기화 표시가 대시보드 전용 배너 → 모든 탭 공통 상단바 배지로 바뀌면서
   // 여기서 배너를 그릴 필요가 없어짐(HEADER_TEMPLATE의 top-sync-badge가 그 역할을 대신함).
@@ -5590,13 +5661,14 @@ function renderDashboard(){
   const lastBC = lastWithMuscle(ib) || last;
   const bcAsOf = lastBC.date!==last.date ? ` (${lastBC.date} 실측 기준)` : '';
 
-  return `
+  return `${view!=='home' ? '' : `
     ${renderExclusionPanel()}
+    <div class="ux-2"><div class="ux-col">
+    ${uxTodayCard_()}
     <section class="hero card sl-hero">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
         <div class="hero-eyebrow"><span class="dot"></span>현재 상태</div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="openModal('inbody')">＋ 인바디 입력</button> <!-- 2026-12-05-d: 인바디 입력창을 대시보드 맨 위에서 바로 열기 (2026-12-05-g 캡처 읽기 삭제 → 수기 입력창) -->
-      </div>
+              </div>
       <div class="sl-head">
         <div>
           <div class="sl-big">${fmt(goalStatus.ma7Last,2)}<span>%</span></div>
@@ -5637,20 +5709,23 @@ function renderDashboard(){
 
     ${inbodyStatusLineHtml_()}
 
+    </div><div class="ux-col">
+    ${renderTodayRemainingCard_()}
+
+    ${renderWeeklyScoreCard()}
+
     ${state.aiNote ? `
     <section class="card ai-note">
       <div class="section-label good">${secNum('00')}Claude 분석 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">${aiNoteFreshnessLabel(state.aiNote)}</span></div>
       ${(() => {
         const txt_ = String(state.aiNote.text||'');
         // 2026-11-09: 펼치기/접기 폐지 — 분석 전문을 항상 모두 보여준다
-        return `<div id="ai-note-body" class="ai-note-body">${formatNoteHtml(state.aiNote.text)}</div>`;
+        return `<div id="ai-note-body" class="ai-note-body ${state.aiMore?'':'ux-clamp'}">${formatNoteHtml(state.aiNote.text)}</div>
+        <button type="button" class="ux-more no-print" onclick="state.aiMore=!state.aiMore; render()">${state.aiMore?'접기':'더 보기'}</button>`;
       })()}
     </section>` : ''}
 
-    ${renderTodayRemainingCard_()}
-
-    ${renderWeeklyScoreCard()}
-
+    </div></div>`}${view!=='check' ? '' : `
     <section class="card">
       <div class="section-label good">${secNum('00b')}스마트 인사이트 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· ${state.lastUpdated ? '최종 갱신 '+fmtDateTime(state.lastUpdated) : '데이터 기반 자동 감지'}</span></div>
       <div class="alert-list">
@@ -5665,6 +5740,7 @@ function renderDashboard(){
       </div>
     </section>
 
+    `}${view!=='graph' ? '' : `
     <section class="card">
       <div class="section-label good">${secNum('00c')}체성분 변화 · 이동평균 추세 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 진한 선 = 7일 평균, 연한 선 = 매일 값 (6/5 ~ 현재)</span></div>
       <p class="p-dim ex-statusline" style="margin-bottom:6px;">${esc(exclusionWindowText_())}</p>
@@ -5800,6 +5876,7 @@ function renderDashboard(){
       </div>` : ''}
     </section>
 
+    `}${view!=='check' ? '' : `
     <section>
       <div class="section-label">${secNum('01')}데이터 기반 인사이트 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">${state.lastUpdated ? '· 최종 갱신 '+fmtDateTime(state.lastUpdated) : ''}</span></div>
       <div class="card sl-list">
@@ -5824,13 +5901,100 @@ function renderDashboard(){
       })()}
     </section>
 
+    `}${view!=='graph' ? '' : `
     <section>
       <button class="toggle-row" onclick="toggleTable()">
         ${state.showTable ? '▴' : '▾'} 전체 인바디 기록 표 보기 (${ib.length}건)
       </button>
       ${state.showTable ? renderInbodyTable(ma) : ''}
     </section>
-  `;
+  `}`;
+}
+/* ---------- 홈 맨 위 "지금 할 것": 이미 있는 기록을 보여 줄 뿐(알림·판정 아님), 누르면 홈 위에 작은 창 ---------- */
+function uxToday_(){
+  const today = todayISO(), ws = statWorkouts_();
+  let strength = '운동 기록 없음', oldest = null, n = 0;
+  if(ws.length){
+    n = flexWeekStats_(ws, getWeekDates(isoWeekKey(today))).strength;
+    const known = computeBodyPartRecovery(ws).filter(x=>x.daysElapsed!==null).sort((a,b)=>b.daysElapsed-a.daysElapsed);
+    oldest = known[0] || null;
+    const left = Math.round((FLEX_STRENGTH_TARGET_ - n)*10)/10;
+    strength = (left>0 ? `근력 ${left}회 남음` : `이번 주 근력 ${n}회 ✓`) + (oldest && oldest.daysElapsed>=3 ? ` · ${oldest.part} ${oldest.daysElapsed}일 쉼` : '');
+  }
+  const meal = (state.meals||[]).find(m=>m && m.date===today);
+  const has = !!meal && Number(meal.calories)>0;
+  const goal = proteinRuleFor_(today).targetLow;
+  const p = has ? Math.round(Number(meal.protein)||0) : 0;
+  const protein = !has ? '오늘 식사 기록 없음' : (p<goal ? `단백질 ${goal-p}g 남음` : `단백질 ${p}g ✓`);
+  return {strength, protein, meal:has?meal:null, p, goal, n};
+}
+function uxTodayCard_(){
+  const t = uxToday_();
+  return `<section class="card ux-today no-print"><button type="button" onclick="uxSheet_('strength')"><span>${esc(t.strength)}</span><span>›</span></button><button type="button" onclick="uxSheet_('protein')"><span>${esc(t.protein)}</span><span>›</span></button></section>`;
+}
+function uxSheet_(kind){
+  uxCloseSheet_();
+  const t = uxToday_(), line = (a,b) => `<div class="ux-line"><span>${a}</span><span>${b}</span></div>`;
+  let body;
+  if(kind==='strength'){
+    const ws = statWorkouts_();
+    body = `<b>이번 주 근력 ${t.n} / ${FLEX_STRENGTH_TARGET_}회</b>` + (ws.length
+      ? computeBodyPartRecovery(ws).map(x=>line(`${x.part} <span class="dim">${x.label}</span>`, x.daysElapsed===null?'—':`${x.daysElapsed}일 전`)).join('')
+        + `<p class="p-dim" style="margin:10px 0 0;">${esc(nextFlexSession_(ws).text)}</p>`
+      : '<p class="p-dim">아직 운동 기록이 없어요.</p>');
+  } else {
+    const items = t.meal && Array.isArray(t.meal.items) ? t.meal.items : [];
+    body = t.meal
+      ? `<b>오늘 단백질 ${t.p} / ${t.goal}g</b>` + items.map(x=>line(esc(x.name||''), x.protein!=null?`${Math.round(x.protein)}g`:'—')).join('')
+        + (!items.length && t.meal.note ? `<p class="p-dim" style="margin:10px 0 0;">${esc(t.meal.note)}</p>` : '')
+        + '<p class="p-dim" style="margin:10px 0 0;">올린 식사 기록까지의 합계예요.</p>'
+      : '<b>오늘 식사 기록 없음</b><p class="p-dim" style="margin:10px 0 0;">식사를 올리면 여기에 합계가 나와요.</p>';
+  }
+  const el = document.createElement('div');
+  el.className = 'ux-sheet';
+  el.innerHTML = `<div role="dialog" aria-modal="true">${body}<button type="button" class="ux-close">닫고 돌아가기</button></div>`;
+  el.addEventListener('click', e => { if(e.target===el || e.target.closest('.ux-close')){ uxCloseSheet_(); uxBackGuard_(); } });
+  document.body.appendChild(el);
+  uxBackGuard_();
+}
+function uxCloseSheet_(){ document.querySelectorAll('.ux-sheet').forEach(x=>x.remove()); }
+/* 폰 뒤로 가기: 창이 열려 있으면 창만 닫고, 다른 화면이면 홈으로. 더 닫을 것이 없으면 원래대로 앱을 나간다. */
+let uxSkipPop_ = false;
+function uxBackGuard_(){
+  try{
+    const need = !!document.querySelector('.ux-sheet') || modalState.open || state.tab!=='dashboard';
+    const has = !!(history.state && history.state.ux);
+    if(uxSkipPop_) return;
+    if(need && !has) history.pushState({ux:1}, '');
+    else if(!need && has){ uxSkipPop_ = true; history.back(); }
+  }catch(e){}
+}
+window.addEventListener('popstate', () => {
+  if(uxSkipPop_){ uxSkipPop_ = false; uxBackGuard_(); return; }
+  if(document.querySelector('.ux-sheet')){ uxCloseSheet_(); uxBackGuard_(); }
+  else if(modalState.open) closeModal();
+  else if(state.tab!=='dashboard') setTab('dashboard');
+});
+/* ---------- 부위별 회복 몸 그림: 왼쪽 절반만 그리고 가운데(x=60)를 기준으로 뒤집어 붙인다 ---------- */
+const UX_BASE_='M60 4C51 4 48 11 48.5 18C49 24 52 29 55 31L54.5 37C50 41 40 42 33 46C25 50 23 60 22 70C21 80 18 90 15.5 100C13 110 10 122 9 132C7 138 6 144 9 147C13 150 16 145 17 138C20 128 25 118 28 108C31 100 34 92 36 84C37 96 41 106 42 116C40 126 37 134 37 148C36 164 39 180 43 192C41 202 40 212 43 224C45 234 47 242 47 248C45 253 41 256 43 258C47 260 54 259 55 255C55 248 54 240 55 232C57 222 58 212 56 200C55 196 56 192 56 188C58 174 59 160 60 140Z';
+const UX_FRONT_={어깨:['M41 45C32 45 25 52 24.5 66C28 68 32 64 35 60C37 54 40 49 45 46Z'],
+ 가슴:['M59 49C52 46 43 46 39 52C36 58 35 66 38 71C43 77 53 77 59 72Z'],
+ 이두:['M24.5 70C28 70 33 66 35.5 63C36 72 34 84 30 92C27 96 22 94 21.5 90C22 82 23 76 24.5 70Z'],
+ 하체:['M43 118C40 128 38 138 38.5 150C39 164 42 176 45 186C48 186 49 180 49 172C47 154 45 134 43 118Z','M45 119C47 136 49 156 50 176C53 184 57 182 57.5 176C58.5 160 58.5 146 58.5 136C54 130 50 124 45 119Z','M43 196C40 208 41 220 45 232C47 232 48 230 48 226C47 216 46 206 43 196Z','M50 195C55 204 56 216 53 230C51 232 49.5 230 50 226C50.5 214 50 204 50 195Z']};
+const UX_BACK_={등:['M59 34C56 40 50 43 43 46C49 50 54 58 59 74Z','M40 56C38 62 37 70 39 80C42 92 48 100 58 106L58 80C52 70 48 60 40 56Z'],
+ 어깨:['M41 46C32 46 25 52 24.5 66C29 68 34 63 37 59C39 55 43 52 47 50Z'],
+ 삼두:['M24.5 70C28 70 33 66 36 62C37 74 34 86 29 93C25 95 21.5 92 21.5 88C22 80 23 75 24.5 70Z'],
+ 하체:['M43 114C40 120 38 130 40 140C46 146 55 145 59 139L59 118C54 114 48 112 43 114Z','M39.5 145C38 160 41 176 45 188C48 188 49 182 49 176C50 166 49 156 48 148C45 148 42 147 39.5 145Z','M50 148C51 160 52 176 53 188C56 186 58 168 58.5 144C56 147 53 148 50 148Z','M44 195C40 204 40 214 44 222C47 224 49 222 49 216C49 208 47 200 44 195Z','M51 195C55 202 57 212 54 222C52 224 50 222 50 216Z']};
+const UX_STATUS_COLOR_={resting:'#FF9500', ready:'#7FBAFF', recovered:'var(--c-accent)', overdue:'#AF52DE', unknown:'var(--text-faint)'};
+let uxPart_='';
+function uxPickPart_(p){ uxPart_ = uxPart_===p ? '' : p; render(); }
+function uxBodyMap_(recovery, workouts){
+  const by = Object.fromEntries(recovery.map(x=>[x.part,x]));
+  const half = h => h + `<g transform="translate(120 0) scale(-1 1)">${h}</g>`;
+  const fig = (set, x, label) => `<g transform="translate(${x} 0)">${half(`<path class="base" d="${UX_BASE_}"/>`)}${Object.entries(set).map(([n,ds])=>`<g data-part="${n}" class="${uxPart_===n?'sel':''}" fill="${UX_STATUS_COLOR_[by[n].status]}" onclick="uxPickPart_('${n}')" aria-label="${n} ${by[n].label}">${half(ds.map(d=>`<path d="${d}"/>`).join(''))}</g>`).join('')}<text x="60" y="274" text-anchor="middle">${label}</text></g>`;
+  const lastName = n => { const w = [...workouts].filter(w=>inferPartsForEntry(w).includes(n)).sort((a,b)=>b.date.localeCompare(a.date))[0]; return w ? `${w.date.slice(5).replace('-','/')} · ${w.name||''}` : '기록 없음'; };
+  return `<svg class="ux-body" viewBox="0 0 260 278" role="img" aria-label="부위별 회복 상태 그림">${fig(UX_FRONT_,0,'앞')}${fig(UX_BACK_,140,'뒤')}</svg>
+    <div class="ux-parts">${recovery.map(x=>`<button type="button" onclick="uxPickPart_('${x.part}')" aria-pressed="${uxPart_===x.part}"><i style="background:${UX_STATUS_COLOR_[x.status]}"></i><span>${x.part} <span class="dim" style="font-size:12px;">${x.label}</span></span><span>${x.daysElapsed===null?'—':x.daysElapsed+'일 전'}</span></button>${uxPart_===x.part?`<p class="p-dim" style="margin:0 0 8px 18px; font-size:12px;">마지막 운동: ${esc(lastName(x.part))}</p>`:''}`).join('')}</div>`;
 }
 // 2026-11-07 개편: 대시보드 "이번 주 목표" 카드. 칼로리는 하루가 아니라 이번 주(월~일) 평균 목표(2,050, 1,900~2,200)로 보고,
 // 오늘 포함 남은 날 하루 평균을 알려준다. 기초대사·운동 보정·탄수 등급은 쓰지 않는다. 단백질은 오늘 목표(proteinRuleFor_ — 2026-12-21부터 140~160g, 점수 체크 140g↑).
@@ -6317,118 +6481,13 @@ function deltaSpan(delta, unit){
 
 /* ---------- 목표 ---------- */
 function renderGoal(){
-  const {last, ma, goalStatus} = computeInsights();
+  const {last} = computeInsights();
   if(!last) return `<div class="empty-state">아직 기록이 없습니다.</div>`;
-  const recentMA = ma.slice(-7);
-  const maTrendDelta = recentMA.length>=2 ? recentMA[recentMA.length-1].fatPctMA - recentMA[0].fatPctMA : 0;
-  const first = sortedInbody()[0];
-  const muscleAssess = computeMuscleAssessment(first, lastWithMuscle(sortedInbody()));
-
-  // 2026-09-14 수정: "오늘"이 체중전용 기록(여행 중 등, muscle/fat=null)이면 last.muscle/last.fat이
-  // 산술연산에서 0으로 취급되어 other(뼈·장기 등 추정치)가 부풀려지고, 그 결과 예상 목표체중이
-  // 89.9/87.7kg처럼 시작 체중보다도 높게 나오던 버그(사용자 리포트) — 체성분 실측값이 있는
-  // 가장 최근 기록(lastBC) 기준으로 계산하도록 수정
-  const lastBC = lastWithMuscle(sortedInbody()) || last;
-  const bcAsOf = lastBC.date!==last.date ? ` (${lastBC.date} 실측 기준)` : '';
-  const other = last.weight - lastBC.muscle - lastBC.fat;
-
-  // 2026-08-23: "회복 기준"(골격근 33.2kg까지 회복 가정) 행은 정희님 요청으로 제거하고
-  // "오늘 실측 골격근 기준" 한 가지로 통일. 매일 실측하는 골격근량을 그대로 쓰는 게
-  // 더 현실적이고, 표에 두 기준이 같이 있어 복잡했던 걸 단순화.
-  const calcRowsCurrent = FAT_GOALS.map(g => {
-    const t = g.pct/100;
-    const tm = lastBC.muscle; // 체성분 실측 골격근량 고정(회복 가정 없음) — 2026-09-14: lastBC로 수정
-    const targetFat = t*(other+tm) / (1-t);
-    const targetWeight = other + tm + targetFat;
-    const fatLossNeeded = Math.max(0, lastBC.fat - targetFat); // 음수 클램프(이중 마이너스 버그 수정)
-    const surplus = Math.max(0, targetFat - lastBC.fat); // 목표 대비 이미 초과 감량한 여유분(달성 시 표시)
-    const gs = goalStatus.goals.find(x=>x.pct===g.pct);
-    const achieved = gs.ma7Done;
-    return {g, gs, targetFat, targetWeight, targetMuscle:tm, fatLossNeeded, surplus, muscleGainNeeded:0, achieved, basisLabel:'오늘 실측 골격근 기준'};
-  });
-
-  // 2026-08-23 "B안 통합 눈금자": 도넛 2개 대신 눈금자 하나에 1차/2차 목표 위치를 함께 표시.
-  // 채움(%)·목표 눈금·MA14 위치는 모두 같은 rulerTotal(시작→최종목표 구간) 위에서 계산되므로
-  // "링은 다 찼는데 미달성" 같은 모순이 구조적으로 생기지 않는다.
-  const rulerEnd = FAT_GOALS[FAT_GOALS.length-1].pct; // 최종(최저) 목표 = 18
-  const rulerTotal = START_FAT_PCT - rulerEnd;
-  const rulerFillPct = Math.min(100, Math.max(0, ((START_FAT_PCT-goalStatus.ma7Last)/rulerTotal)*100));
-  const rulerMa14Pct = Math.min(100, Math.max(0, ((START_FAT_PCT-goalStatus.ma14Last)/rulerTotal)*100));
-
+  const muscleAssess = computeMuscleAssessment(sortedInbody()[0], lastWithMuscle(sortedInbody()));
+  const maRecent_ = movingAverage(sortedInbody(), 'fatPct', 7).slice(-7);
+  const maTrendDelta = maRecent_.length>=2 ? maRecent_[maRecent_.length-1].fatPctMA - maRecent_[0].fatPctMA : 0;
   return `
     ${renderGoalTrackerCard_()}
-    <details class="card" style="padding:14px 16px;"><summary style="cursor:pointer; font-weight:600; font-size:13.5px; color:var(--text-dim);">이전 목표(1차 20% · 2차 18%) 진행 기록 보기</summary>
-    <section class="card">
-      <div class="section-label good">${secNum('03-old')}이전 목표 현황</div>
-      <h3 class="hero-heading">체지방률 ${fmt(START_FAT_PCT)}% → 현재 ${fmt(last.fatPct)}% <span class="dim" style="font-size:13px; font-weight:500;">(7일 평균 ${fmt(goalStatus.ma7Last,2)}%)</span></h3>
-      <div class="ruler-wrap">
-        <div class="ruler-track">
-          <div class="ruler-fill" style="width:${fmt(rulerFillPct,1)}%"></div>
-          ${FAT_GOALS.map(g => {
-            const pos = Math.min(100, Math.max(0, ((START_FAT_PCT-g.pct)/rulerTotal)*100));
-            const gs = goalStatus.goals.find(x=>x.pct===g.pct);
-            const tickColor = gs.tier==='pending' ? 'var(--c-goalmark)' : 'var(--c-good)';
-            return `<div class="ruler-tick" style="left:${pos}%; background:${tickColor};"></div>
-            <div class="ruler-tick-label" style="left:${pos}%;">${gs.tier==='pending' ? '' : '✓ '}${g.label} ${g.pct}%</div>`;
-          }).join('')}
-          <div class="ruler-ma14" style="left:${fmt(rulerMa14Pct,1)}%;" title="14일 평균 위치"></div>
-          <div class="ruler-tick-sub" style="left:${fmt(rulerMa14Pct,1)}%;">14일 평균 ${fmt(goalStatus.ma14Last,2)}%</div>
-        </div>
-        <div class="ruler-endlabel">
-          <span>시작 ${fmt(START_FAT_PCT)}%</span>
-          <span>7일 평균 현재 ${fmt(goalStatus.ma7Last,2)}%</span>
-          <span>최종 목표 ${fmt(rulerEnd)}%</span>
-        </div>
-        <div class="gauge-legend" style="margin-top:10px;">
-          <span><span class="legend-dot" style="background:var(--c-gauge-to)"></span>채움 = 7일 평균 진행률</span>
-          <span><span class="legend-dot" style="background:var(--c-goalmark)"></span>세로선 = 목표 지점</span>
-          <span><span class="legend-dot" style="background:var(--c-neutral)"></span>파란선 = 14일 평균 위치</span>
-        </div>
-        <div class="ruler-goalchips">
-          ${calcRowsCurrent.map(r => {
-            const gs = r.gs;
-            let statusText;
-            if(gs.tier==='stable') statusText = '확정 ✓ · 안정 확인';
-            else if(gs.tier==='done') statusText = '확정 ✓ (7일 평균 기준)';
-            else if(gs.rawDone) statusText = `오늘 실측 도달 · 7일 평균 ${fmt(gs.remain,2)}%p 남음`;
-            else statusText = `체지방 ${fmt(r.fatLossNeeded)}kg 감소 필요`;
-            return `<div class="ruler-goalchip">
-              <span class="gc-label">${r.g.label} · ${r.g.pct}%</span>
-              <span class="ring-status ${gs.tier}" style="padding:4px 10px; border-radius:99px; font-size:12px; white-space:nowrap;">${statusText}</span>
-            </div>`;
-          }).join('')}
-        </div>
-      </div>
-      <div class="note-box" style="margin-top:12px;">
-        "확정"은 당일 실측값이 아니라 <b>최근 7일 평균</b>이 목표 아래로 내려온 시점을 기준으로 표시해요(하루 컨디션에 따른 오르내림으로 뒤집히지 않도록). <b>최근 14일 평균</b>까지 목표 아래로 내려오면 되돌림 걱정 없는 "안정 확인" 단계로 바뀝니다. 체중감량 대비 골격근 손실 비율(SURMOUNT-1 0.51 기준) 판단은 아래 가이드 02번과 대시보드를 함께 참고하세요.
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="section-label">${secNum('04')}목표 달성에 필요한 변화량 (오늘 실측 골격근 기준)</div>
-      <div style="overflow-x:auto;">
-        <table class="data-table calc-table">
-          <thead><tr><th style="text-align:left">목표</th><th>목표 체지방률</th><th>필요 체지방 감량</th><th>필요 골격근량</th><th>골격근 증가분</th><th>예상 목표체중</th></tr></thead>
-          <tbody>
-            ${calcRowsCurrent.map(r => `<tr>
-              <td>${r.g.label}</td>
-              <td>${r.g.pct}%</td>
-              <td>${r.achieved
-                ? `<span class="badge hit" style="font-family:var(--font-body); font-size:12px; padding:3px 9px;">✓ +${fmt(r.surplus)}kg 여유</span>`
-                : `<span class="warn-text">${fmt(r.fatLossNeeded)}kg 필요</span>`}</td>
-              <td>${fmt(r.targetMuscle)}kg</td>
-              <td class="good-text">${r.muscleGainNeeded>0.05?`+${fmt(r.muscleGainNeeded)}kg`:'<span style="font-family:var(--font-body)">현 수준 유지</span>'}</td>
-              <td>${fmt(r.targetWeight)}kg</td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>
-      <div class="note-box" style="margin-top:14px;">
-        추정 방식: 골격근량 외 신체 구성요소(뼈·장기 등, 현재 약 ${fmt(other)}kg)는 그대로 유지된다고 가정합니다. 가장 최근 체성분 실측치(골격근 ${fmt(lastBC.muscle)}kg, 체지방 ${fmt(lastBC.fat)}kg${bcAsOf})가 그대로 유지된다는 보수적 가정으로 필요 체지방 감량을 역산했습니다 — 골격근이 실제로 늘면 필요 감량치는 인바디 측정마다 갱신되어 줄어듭니다. "✓ 여유" 표시는 위 목표 현황과 동일하게 <b>7일 평균 확정 기준</b>일 때만 뜨고, 여유분(kg)은 목표 체지방량보다 실측치가 얼마나 더 낮은지를 보여줘요. 실제 InBody 측정치는 수분 상태 등에 따라 오차가 있을 수 있습니다.
-      </div>
-    </section>
-
-    </details>
 
 
     <section class="card">
@@ -6461,10 +6520,15 @@ function renderSettings(){
   const lastSync = state.lastUpdated;
   return `
     <section class="card">
+      <div class="section-label good">${secNum('05a0')}화면 밝기</div>
+      <div class="ux-seg">${[['light','밝게'],['dark','어둡게']].map(([k,t])=>`<button type="button" aria-pressed="${state.theme===k}" onclick="setTheme('${k}')">${t}</button>`).join('')}</div>
+    </section>
+
+    <section class="card">
       <div class="section-label good">${secNum('05a')}탭 표시 설정</div>
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
         <div>
-          <div style="font-size:13.5px; font-weight:600; color:var(--text);">추적관리 탭</div>
+          <div style="font-size:13.5px; font-weight:600; color:var(--text);">추적관리 칸(변화 화면)</div>
           <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">마운자로 투여 차수별 인바디 변화 — 평소엔 숨기고 필요할 때만 켜서 보기</div>
         </div>
         <button class="btn ${state.showMounjaro?'btn-primary':''} btn-sm" onclick="toggleMounjaroTab()">${state.showMounjaro?'표시 중 · 끄기':'꺼짐 · 켜기'}</button>
@@ -6482,9 +6546,8 @@ function renderSettings(){
           <div class="alert-body"><div class="alert-title tone-${drift.tone}">${drift.title}</div><div class="alert-detail">${drift.detail}</div></div>
         </div>`;
       })()}
-      <div class="field-grid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin-top:10px;">
-        <div class="field"><label>체지방률 1차 목표(%)</label><input id="goal-fat1" type="number" step="0.1" value="${FAT_GOALS[0]?FAT_GOALS[0].pct:''}"></div>
-        <div class="field"><label>체지방률 2차 목표(%)</label><input id="goal-fat2" type="number" step="0.1" value="${FAT_GOALS[1]?FAT_GOALS[1].pct:''}"></div>
+      <div class="ux-line"><span>지금 목표</span><span>체지방률 ${NEW_GOAL.fatPctLo}~${NEW_GOAL.fatPctHi}% · 골격근 ${NEW_GOAL.muscle}kg</span></div>
+      <div class="field-grid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-top:10px;">
         <div class="field"><label>유산소 심박존 하한(bpm)</label><input id="goal-hr-min" type="number" value="${CARDIO_HR_TARGET.min}"></div>
         <div class="field"><label>유산소 심박존 상한(bpm)</label><input id="goal-hr-max" type="number" value="${CARDIO_HR_TARGET.max}"></div>
       </div>
@@ -7837,9 +7900,8 @@ function toggleProteinAutoUI_(checked){
 }
 function saveGoalSettings(){
   const num_ = id => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? null : v; };
-  const fat1 = num_('goal-fat1'), fat2 = num_('goal-fat2');
   const hrMin = num_('goal-hr-min'), hrMax = num_('goal-hr-max');
-  if([fat1,fat2,hrMin,hrMax].some(v=>v===null)){
+  if([hrMin,hrMax].some(v=>v===null)){
     alert('숫자 항목이 비어있거나 올바르지 않아요. 모든 칸을 채워주세요.'); return;
   }
   if(hrMin >= hrMax){ alert('유산소 심박존은 하한이 상한보다 작아야 해요.'); return; }
@@ -7857,7 +7919,7 @@ function saveGoalSettings(){
   }
 
   state.goals = {
-    fatGoals: [{label:FAT_GOALS_DEFAULT[0]?FAT_GOALS_DEFAULT[0].label:'1차 목표', pct:fat1}, {label:FAT_GOALS_DEFAULT[1]?FAT_GOALS_DEFAULT[1].label:'2차 목표', pct:fat2}],
+    fatGoals: state.goals.fatGoals, // 2026-12-27-a: 1차·2차 목표 칸은 없앰(지난 목표). 저장돼 있던 값은 그대로 둔다
     cardioHR: {min:hrMin, max:hrMax},
     protein,
     updatedAt: new Date().toISOString(), // 2026-09-19 추가(20선 1번): 클라우드 동기화 시 최신값 판정용
