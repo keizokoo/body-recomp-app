@@ -497,4 +497,18 @@ const assist = await withApp('index.html', page => page.evaluate(() => {
 add('보조 자극: 벤치·랫 풀 다운 → 삼두·이두 오늘(보조) / 제외 종목 / 직접 자극 우선 / 보조운동 턱걸이 → 이두',
   [[['이두', 0, true], ['삼두', 0, true]], [['이두', null, false], ['삼두', null, false]], [['이두', null, false], ['삼두', 0, false]], [['이두', 0, true], ['삼두', null, false]]], assist);
 
+// ⑰ 2026-12-27c aiAnalysis 없는 업로드(가짜 예시): 세 시트에 반영되고 텔레그램 0건. 옛 형식(분석 글에 새 수치, 인바디 기록 없음)이 와도 0건.
+const upSheets = [], upMsgs = [];
+const gu = loadGas('gas/Code.gs', { Utilities: { formatDate: () => '2027-01-05' }, Session: { getScriptTimeZone: () => 'Asia/Seoul' } });
+Object.assign(gu, { sendTelegramMessage_: t => upMsgs.push(t), metaCacheLoad_: () => {}, getMeta_: () => '', setMeta_: () => {}, readSheet_: () => [],
+  upsertSheet_: (ss, def, rows) => { if (rows) upSheets.push(rows.length); return rows || []; }, normalizeIncomingInbody_: (ss, r) => r, normalizeIncomingMeals_: (ss, r) => r,
+  hcAdoptAuto_: (ss, r) => r, applyWorkoutRenames_: () => {}, archiveReportBeforeOverwrite_: () => {}, refreshDailyScoresForPayload_: () => {},
+  propGet_: () => null, propSet_: () => {}, propsFlush_: () => {}, overBudget_: () => false });
+const upData = { inbody: [{ date: '2027-01-05', weight: 70, muscle: 32, fat: 14 }], meals: [{ date: '2027-01-05', calories: 1700, protein: 150 }],
+  workouts: [{ date: '2027-01-05', name: '스쿼트', part: '하체' }] };
+const upValid = gu.validateInboxData_(upData).length;
+gu.applyIncoming_({}, upData);
+gu.applyIncoming_({}, { aiAnalysis: '체중 71.0kg 골격근량 33.0kg', aiAnalysisDate: '2027-01-06' });
+add('aiAnalysis 없는 업로드 정상 반영 · 분석 관련 알림 0건', [0, [1, 1, 1], 0], [upValid, upSheets, upMsgs.length]);
+
 report(results);
