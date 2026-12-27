@@ -584,6 +584,24 @@ main{gap:14px; padding-top:10px;}
 .ux-sheet{position:fixed; inset:0; z-index:60; background:var(--backdrop); display:flex; align-items:flex-end; justify-content:center;}
 .ux-sheet>div{background:var(--panel); color:var(--text); width:100%; max-width:480px; max-height:85dvh; overflow:auto; border-radius:20px 20px 0 0; padding:18px 18px calc(18px + env(safe-area-inset-bottom));}
 .ux-line{display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid var(--border-soft); font-size:14px;}
+.ux-fold>summary{min-height:30px;}
+.ux-fold>div{margin-top:10px;}
+.aux-sheet button{font-family:var(--font-body); cursor:pointer;}
+.aux-sheet input, .aux-sheet select{font-family:var(--font-mono); font-size:14px; min-height:40px; box-sizing:border-box; padding:6px 8px; border:1px solid var(--border); border-radius:10px; background:var(--panel); color:var(--text);}
+.aux-chip{min-height:38px; padding:0 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel); color:var(--text); font-size:13px; font-weight:600; cursor:pointer;}
+.aux-chip[aria-pressed="true"], .aux-rirs button[aria-pressed="true"], .aux-hang button[aria-pressed="true"]{background:var(--c-accent); border-color:var(--c-accent); color:var(--btn-primary-fg);}
+.aux-opts{display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;}
+.aux-row{display:grid; grid-template-columns:34px 112px minmax(0,1fr); gap:6px; align-items:center; margin:6px 0; font-size:12px;}
+.aux-step{display:flex;} .aux-sheet .aux-step button{width:32px; border:1px solid var(--border); background:var(--panel); color:var(--text); font-size:16px;}
+.aux-step button:first-child{border-radius:10px 0 0 10px;} .aux-step button:last-child{border-radius:0 10px 10px 0;}
+.aux-sheet .aux-step input{width:48px; min-width:0; text-align:center; padding:0; border-radius:0; border-left:0; border-right:0; -moz-appearance:textfield;}
+.aux-step input::-webkit-inner-spin-button{-webkit-appearance:none;}
+.aux-rirs{display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:3px;}
+.aux-rirs button{min-height:40px; padding:0; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--text); font-size:13px;}
+.aux-tried{grid-column:2 / -1;} .aux-sheet .aux-tried input{width:70px; min-height:34px;}
+.aux-hangs{display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;}
+.aux-hang{display:flex; gap:3px;} .aux-sheet .aux-hang input{width:64px;}
+.aux-hang button{min-height:40px; padding:0 8px; border:1px solid var(--border); border-radius:10px; background:var(--panel); color:var(--text-dim); font-size:12px;}
 .ux-close{width:100%; min-height:46px; margin-top:12px; border:0; border-radius:12px; background:var(--c-accent); color:var(--btn-primary-fg); font-weight:700; font-size:14px; cursor:pointer;}
 .ux-body{display:block; width:100%; max-width:300px; margin:0 auto;}
 .ux-body .base{fill:rgba(127,127,135,.24);} .ux-body [data-part]{cursor:pointer; outline:none;} .ux-body [data-part] path{stroke:var(--panel); stroke-width:.9; stroke-linejoin:round;}
@@ -662,7 +680,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-27-h (변화 화면 그래프 카드 순서 정리. 짝: Code.gs 2026-12-27a)';
+const APP_BUILD_VERSION = '2026-12-27-i (목표·점검·운동 화면 덜어내기, 턱걸이 기록 창 하나로. 짝: Code.gs 2026-12-27a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1412,53 +1430,6 @@ function daysAgoList(n){
   return Array.from({length:n}, (_,i) => { const d=new Date(today+'T00:00:00'); d.setDate(d.getDate()-i); return toLocalISO(d); });
 }
 
-function computeWorkoutKPICards(workouts){
-  const last7 = daysAgoList(7);
-  const last14 = daysAgoList(14);
-  const w7 = workouts.filter(w => last7.includes(w.date));
-  const wPrev7 = workouts.filter(w => last14.includes(w.date) && !last7.includes(w.date));
-
-  const sessionDays7 = daysAgoList(7).filter(d => { const t=classifyDayType(workouts,d); return t && t.type!=='휴식'; }).length;
-  const vol7 = w7.reduce((s,w)=>s+parseVolume(w.volume),0);
-  const coverage7 = new Set(w7.flatMap(w=>inferPartsForEntry(w))).size;
-  const riskCount = workouts.filter(w => isNeckRisky(`${w.name||''} ${w.part||''} ${w.note||''}`)).length;
-  const sortedW = [...workouts].sort((a,b)=>b.date.localeCompare(a.date));
-  const lastDate = sortedW[0] ? sortedW[0].date : null;
-  const daysSinceLast = lastDate ? Math.round((new Date(todayISO()+'T00:00:00') - new Date(lastDate+'T00:00:00'))/86400000) : null;
-
-  const inclineRecent = computeInclineHistory(workouts).filter(r => !r.isPreTarget && r.avgHR!==null);
-  const inZoneCount = inclineRecent.filter(r=>r.tone==='good').length;
-  const inclineCardValue = inclineRecent.length ? `${inZoneCount}/${inclineRecent.length}` : '—';
-  const inclineCardSub = inclineRecent.length
-    ? `목표(${HR_TARGET_SET_DATE}) 설정 후 세션 중 목표존(${CARDIO_HR_TARGET.min}-${CARDIO_HR_TARGET.max}bpm) 적중`
-    : `목표(${CARDIO_HR_TARGET.min}-${CARDIO_HR_TARGET.max}bpm) 설정 후 세션 대기 중`;
-  const inZoneRate = inclineRecent.length ? inZoneCount/inclineRecent.length : null;
-  const inclineCardTone = inZoneRate===null ? 'neutral' : (inZoneRate>=0.8 ? 'good' : (inZoneRate>=0.5 ? 'neutral' : 'warn'));
-
-  const volPrev7Sum = wPrev7.reduce((s,w)=>s+parseVolume(w.volume),0);
-  const volChangePct = volPrev7Sum>0 ? Math.round((vol7-volPrev7Sum)/volPrev7Sum*100) : null;
-
-  // 2026-08-20 변경: 부위 구분 없는 단일 '역대 최고 볼륨(PR)' 카드 1개 → 그룹별(하체/등·이두/
-  // 가슴·어깨·삼두) PR 카드 3개로 대체. 근거: 하체는 기구 특성상 kg 총합이 구조적으로 커서
-  // 단일 PR로는 항상 하체 세션만 표시되어 상체 세션의 실제 발전을 확인할 수 없었음(정희님 확정,
-  // 2026-08-20). computeGroupVolumePR/STRENGTH_GROUPS 정의는 위쪽 computeCarbTarget 근처 참고.
-  const groupPR = computeGroupVolumePR(workouts);
-  const groupPRCards = STRENGTH_GROUPS.map(g=>{
-    const pr = groupPR[g.label];
-    const prRecentGroup = pr.date && last14.includes(pr.date);
-    return {icon:'award', label:`${g.label} PR`, value: pr.vol>0?`${Math.round(pr.vol).toLocaleString()}kg`:'—', sub: pr.vol>0?`${pr.date}${prRecentGroup?' · 최근 14일 내 신기록 🔥':''}`:'기록 없음', tone: prRecentGroup?'good':'neutral'};
-  });
-
-  return [
-    {icon:'award', label:'최근 7일 운동일수', value:`${sessionDays7}일`, sub:'최근 7일 기준', tone: sessionDays7>=3?'good':'warn'},
-    {icon:'dumbbell', label:'최근 7일 총 볼륨', value:`${vol7.toLocaleString()}kg`, sub: volPrev7Sum>0 ? `지난 7일 대비 ${vol7 >= volPrev7Sum ? '증가' : '감소'}` : '비교 데이터 부족', tone:'neutral'},
-    {icon:'target', label:'부위 커버리지', value:`${coverage7}/6`, sub:'최근 7일 동안 자극된 부위 수', tone: coverage7>=4?'good':(coverage7>=2?'neutral':'warn')},
-    {icon: inclineCardTone==='warn'?'up':'down', label:'인클라인 트레드밀 심박존 준수', value: inclineCardValue, sub: inclineCardSub, tone: inclineCardTone},
-    {icon: volChangePct===null?'target':(volChangePct>=0?'up':'down'), label:'주간 볼륨 변화율', value: volChangePct===null?'—':`${volChangePct>0?'+':''}${volChangePct}%`, sub: volChangePct===null?'비교 데이터 부족':`지난주 ${volPrev7Sum.toLocaleString()}kg → 이번주 ${vol7.toLocaleString()}kg`, tone: volChangePct===null?'neutral':(volChangePct>=0?'good':(volChangePct>=-15?'neutral':'warn'))},
-    ...groupPRCards,
-  ];
-}
-
 function computeWorkoutInsights(workouts){
   const insights = [];
   if(workouts.length===0) return insights;
@@ -2046,6 +2017,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-i','화면을 덜어냈어요. 목표·점검은 목표 현황 카드 하나, 운동은 턱걸이·매달리기를 "＋ 오늘 기록" 창 하나로 합치고 겹치던 카드(운동 요약·트레드밀 이력 등)는 뺐어요. 기록은 그대로예요'],
   ['2026-12-27-h','변화 화면 그래프를 정리했어요. 제지방량 카드는 빼고, 인바디 유형 → 크레아틴 복용 순으로 옮겼고, 허리둘레 추적은 크레아틴 옆 1칸으로 줄였어요'],
   ['2026-12-27-g','홈 맨 위 첫 줄에 유산소를 근력과 함께 보여줘요. 누르면 이번 주 유산소 기록도 같이 떠요'],
   ['2026-12-27-f','부위별 회복에 보조 자극을 반영했어요. 벤치·체스트·인클라인 프레스·푸시업·딥스는 삼두, 랫 풀다운·로우·풀업·턱걸이는 이두로도 보고 "보조"라고 표시해요. 홈 첫 줄의 "N일 쉼"은 하체·등·가슴만 보여요. 점수·근력 횟수·볼륨은 그대로예요.'],
@@ -2816,120 +2788,6 @@ function auxWeekKey_(dateISO){
 // 2026-11-09: 턱걸이·매달리기 직접 입력 — 날짜 · 풀업/친업 · 밴드 색상 · 세트 수(세트별 횟수) · 매달리기 초. 같은 날짜는 덮어쓴다(id = aux_날짜).
 // 밴드 거는 방식(무릎걸이)은 항상 같아서 입력·표시에서 뺐다.
 const AUX_BAND_COLORS_ = ['노랑','주황','빨강','보라','검정','파랑','녹색','회색'];
-function auxFormHtml_(days){
-  const lastBand = (() => { for(let i=(days||[]).length-1;i>=0;i--){ if(days[i].pull && days[i].pull.band) return days[i].pull.band; } return ''; })();
-  const inp = 'padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text); background:var(--panel, transparent);';
-  return `<div class="no-print" style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:12px;">
-    <div style="font-size:12.5px; font-weight:600; margin-bottom:8px;">기록 입력</div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-      <input type="date" id="auxDateInput" value="${todayISO()}" style="${inp}">
-      <select id="auxGripInput" style="${inp}"><option>친업</option><option>풀업</option></select>
-      <select id="auxBandInput" style="${inp}"><option value="">밴드 없음</option>${AUX_BAND_COLORS_.map(c => `<option value="${c}"${c===lastBand?' selected':''}>${c} 밴드</option>`).join('')}</select>
-    </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px;">
-      <label style="font-size:12px; color:var(--text-dim);">세트 수</label>
-      <input type="number" id="auxSetCountInput" min="0" max="10" value="3" inputmode="numeric" oninput="auxRebuildSets_()" style="width:64px; ${inp} font-family:var(--font-mono);">
-    </div>
-    <div class="dim" style="font-size:12px; margin-top:8px;"><b>운동을 끝낸 직후, 같은 자세로 몇 회를 더 할 수 있었을지 생각해보세요. 그 숫자가 RIR입니다.</b></div>
-    <div class="dim" style="display:grid; grid-template-columns:34px 1fr 1fr 1.35fr; gap:5px; font-size:12px; margin-top:8px;"><span></span><span>정상 반복</span><span>시도(선택)</span><span>RIR</span></div>
-    <div id="auxSetsBox" style="display:flex; flex-direction:column; gap:8px; margin-top:4px;">${auxSetInputsHtml_(3, [])}</div>
-    <details style="margin-top:8px; font-size:12px;"><summary style="cursor:pointer; color:var(--c-accent, var(--text)); font-weight:600;">RIR이란? (도움말)</summary>
-      <div class="dim" style="font-size:12px; line-height:1.6; margin-top:6px;">
-        <div><b>입력 항목</b></div>
-        <div>· 정상 반복: 턱이 바 위까지 올라가는 정상 가동범위로 끝낸 횟수예요.</div>
-        <div>· 시도(선택): 그 세트에서 하려고 했던 반복 수(정상으로 못 끝낸 것까지 포함)예요. 예) 10회를 시도했는데 정상 반복은 8회 → 정상 8 · 시도 10. 몰라도 되고 비워도 돼요. 시도가 정상 반복보다 작으면 입력 오류라 저장되지 않아요.</div>
-        <div style="margin-top:8px;">운동을 마친 시점에서 <b>같은 자세와 정상 가동범위로 몇 회를 더 수행할 수 있었는지</b>를 나타내는 수치예요.</div>
-        <div style="margin-top:4px;">RIR 0: 다음 정상 반복을 할 수 없음 · RIR 1: 한 번 더 가능 · RIR 2: 두 번 더 가능 · RIR 3: 세 번 더 가능</div>
-        <div style="margin-top:8px;"><b>판단할 때 주의할 점</b></div>
-        <div>· 반동을 써야만 가능한 반복은 추가 반복으로 세지 않아요.</div>
-        <div>· 턱이 바까지 올라가지 못하는 반복은 정상 반복이 아니에요.</div>
-        <div>· 정상 자세와 가동범위를 지킬 수 있는 횟수만 판단해요.</div>
-        <div>· RIR은 직접 잰 값이 아니라 운동 직후의 주관적인 추정값이에요. 정확히 모르면 <b>미확인</b>을 고르면 돼요.</div>
-        <div>· RIR을 알아내려고 매번 실패 지점까지 할 필요는 없어요.</div>
-        <div style="margin-top:8px;"><b>예) 녹색 밴드 친업 8회를 하고 끝냈다면</b></div>
-        <div>· 3회 더 가능해 보임 → RIR 3 · 2회 더 → RIR 2 · 1회 더 → RIR 1 · 정상 반복을 더 못 함 → RIR 0</div>
-        <div style="margin-top:8px;"><b>목표 RIR 안내(훈련 강도 참고용 — 점수 기준이 바뀌는 것은 아니에요)</b></div>
-        <div>· RIR 2~3: 현재 목표 범위 · RIR 1: 목표보다 조금 강함, 다음 세트 반복 수 조정 검토 · RIR 0: 실패 지점, 다음 세트에서 같은 횟수를 무리하게 강행하지 않기 · RIR 4 이상: 상대적으로 여유 있음</div>
-        <div style="margin-top:4px;">유효 세트 인정 기준은 그대로예요: 정상 반복 5회 이상 + RIR 0~4 입력(5+ 와 미확인은 제외).</div>
-      </div></details>
-    <details style="margin-top:6px; font-size:12px;"><summary style="cursor:pointer; color:var(--c-accent, var(--text)); font-weight:600;">쉬는 시간 기준 (친업 3분 · 매달리기 2분)</summary>
-      <div class="dim" style="font-size:12px; line-height:1.6; margin-top:6px;">
-        <table class="data-table" style="width:100%; font-size:12px;"><thead><tr><th style="text-align:left">구간</th><th>쉬는 시간</th><th style="text-align:left">목적</th></tr></thead><tbody>
-          <tr><td class="wrap-ok" style="text-align:left">친업 1→2세트</td><td class="mono">3분</td><td style="text-align:left">근력·그립 회복</td></tr>
-          <tr><td class="wrap-ok" style="text-align:left">친업 2→3세트</td><td class="mono">3분</td><td style="text-align:left">정상 반복 유지</td></tr>
-          <tr><td class="wrap-ok" style="text-align:left">친업 3세트 → 매달리기</td><td class="mono">2~3분</td><td style="text-align:left">호흡·악력 회복</td></tr>
-          <tr><td class="wrap-ok" style="text-align:left">매달리기 1→2세트</td><td class="mono">2분</td><td style="text-align:left">그립 지구력 회복</td></tr></tbody></table>
-        <div style="margin-top:8px;"><b>시작 루틴(주 2회)</b></div>
-        <div>친업 6~8회 · RIR 2~3 × 3세트(녹색 밴드) → 매달리기 30~35초 × 2세트</div>
-        <div style="margin-top:8px;"><b>쉬는 시간 조절 기준</b></div>
-        <div>· 3분이 지나도 악력이 덜 돌아와 다음 친업의 정상 가동범위가 떨어지면 1분 더 쉬어도 돼요.</div>
-        <div>· 매달리기에서 손아귀가 풀리거나 어깨가 불편하면 예정 시간보다 일찍 끝내요.</div>
-        <div>· 쉬는 시간을 줄여 강도를 높일 필요는 없어요. 지금은 친업의 반복 품질이 우선이에요.</div>
-        <div style="margin-top:6px;">3분·2분은 개인 훈련에 쓰는 실용적인 시작값이에요. 모든 사람에게 적용되는 의무 기준이나 공식 가이드라인 수치가 아니에요.</div>
-      </div></details>
-    <div style="margin-top:10px;">
-      <button onclick="saveAuxEntry()" class="btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:var(--c-good); color:#fff; font-weight:600; cursor:pointer;">턱걸이 저장</button>
-    </div>
-    <div class="dim" style="font-size:12px; margin-top:6px;">세트마다 정상 반복(턱이 바 위까지 올라간 횟수)·시도 횟수(선택)·세트 끝 RIR을 적어요. 가동범위가 무너지면 거기서 세트를 끝내요. 같은 날짜의 턱걸이 기록은 덮어쓰고, 매달리기 기록은 그대로 둬요(매달리기는 아래에서 따로 입력).</div>
-  </div>`;
-}
-// 2026-11-09-f: RIR 입력 안내(화면 설명만 추가 — 저장 값·유효 세트 기준은 그대로: 미확인='' 저장 안 함, 0~4 유효, 5+는 5로 저장되어 유효 제외).
-// 각 값: [선택칸 문구, 설명, 목표 안내]
-function auxHangFormHtml_(){
-  const inp = 'padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text); background:var(--panel, transparent);';
-  return `<div class="no-print" style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:12px;">
-    <div style="font-size:12.5px; font-weight:600; margin-bottom:4px;">매달리기 기록 입력 <span class="dim" style="font-weight:500; font-size:12px;">· 친업 뒤에 따로 입력</span></div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-      <input type="date" id="auxHangDate" value="${todayISO()}" onchange="auxHangPrefill_()" style="${inp}">
-    </div>
-    <div id="auxHangBox" style="display:flex; flex-direction:column; gap:6px; margin-top:8px;">${(()=>{ const d = auxDaily_().find(x => x.date===todayISO()); return (d && d.hangs.length ? d.hangs.map((v,i) => ({sec:v, max:!!(d.hangFlags||[])[i]})) : ['']).map(auxHangRowHtml_).join(''); })()}</div>
-    <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
-      <button type="button" onclick="auxHangAdd_()" style="padding:7px 14px; border-radius:8px; border:1px dashed var(--border); background:transparent; color:var(--text); cursor:pointer; font-size:12.5px;">+ 매달리기 추가</button>
-      <button type="button" onclick="saveHangEntry()" class="btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:var(--c-good); color:#fff; font-weight:600; cursor:pointer;">매달리기 저장</button>
-    </div>
-    <div class="dim" style="font-size:12px; margin-top:6px;">한 번 매달린 시간(초)을 한 칸에 적고, 두 번 이상 했으면 "+ 매달리기 추가"로 칸을 늘려요. 같은 날짜의 턱걸이 기록은 그대로 두고 매달리기만 저장돼요. 점수에는 반영되지 않는 개인 기록이에요.<br><b>최대 측정</b>은 "더는 못 버틸 때까지" 연속으로 매달린 날의 기록에만 체크하세요(2~4주에 한 번, 친업 안 한 날 권장). 체크한 값만 "연속 최대"와 60초 목표 진행에 쓰이고, 체크 안 한 세트는 훈련 세트(최대의 약 70%)로 누적에 더해져요.</div>
-  </div>`;
-}
-const AUX_RIR_INFO_ = {
-  '':  ['미확인',     '판단하지 못함 — RIR을 확실히 모르면 비워두세요(이 세트는 유효 세트로 세지 않아요)', ''],
-  '0': ['0 · 더 못함', '추가 반복 불가능 — 정상 자세로 1회도 더 못 함', '실패 지점에 도달. 다음 세트에서 같은 횟수를 무리하게 강행하지 마세요'],
-  '1': ['1 · 1회 더',  '1회 가능 — 정상 자세로 약 1회 더 가능', '목표보다 조금 강한 운동. 다음 세트 반복 횟수 조정을 검토하세요'],
-  '2': ['2 · 2회 더',  '2회 가능 — 정상 자세로 약 2회 더 가능', '현재 목표 범위(RIR 2~3)'],
-  '3': ['3 · 3회 더',  '3회 가능 — 정상 자세로 약 3회 더 가능', '현재 목표 범위(RIR 2~3)'],
-  '4': ['4 · 4회 더',  '4회 가능 — 정상 자세로 약 4회 더 가능', '상대적으로 여유가 있어요'],
-  '5': ['5+ · 5회 이상','5회 이상 가능 — 아직 반복 여유가 충분함', '여유가 많아요(유효 세트 기준에서는 제외)']
-};
-function auxRirHintHtml_(v){
-  const k = AUX_RIR_INFO_[String(v==null?'':v)] || AUX_RIR_INFO_[''];
-  return `${esc(k[1])}${k[2] ? ` <span style="color:${(v==='2'||v==='3'||v===2||v===3)?'var(--c-good)':'var(--text-faint)'};">· ${esc(k[2])}</span>` : ''}`;
-}
-function auxRirChange_(sel){
-  const row = sel.closest('.aux-set'); const box = row && row.querySelector('.aux-rir-hint');
-  if(box) box.innerHTML = auxRirHintHtml_(sel.value);
-}
-function auxSetInputsHtml_(n, keep){
-  const inp = 'width:100%; min-width:0; box-sizing:border-box; padding:8px 6px; font-size:13px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel, transparent);';
-  const rirOpts = k => ['', '0','1','2','3','4','5'].map(v => `<option value="${v}"${String(k.rir==null?'':k.rir)===v?' selected':''}>${AUX_RIR_INFO_[v][0]}</option>`).join('');
-  return Array.from({length:n}, (_,i) => { const k = keep[i] || {};
-    return `<div class="aux-set" style="display:grid; grid-template-columns:34px 1fr 1fr 1.35fr; gap:5px; align-items:center;"><span class="dim" style="font-size:12px;">${i+1}세트</span>
-      <input type="number" class="aux-rep" min="1" inputmode="numeric" placeholder="정상" value="${k.reps||''}" style="${inp}">
-      <input type="number" class="aux-tried" min="1" inputmode="numeric" placeholder="시도" value="${k.tried||''}" style="${inp}">
-      <select class="aux-rir" onchange="auxRirChange_(this)" style="${inp} font-family:var(--font-body); font-size:12px;">${rirOpts(k)}</select>
-      <div class="aux-rir-hint dim" style="grid-column:1 / -1; font-size:12px; line-height:1.45;">${auxRirHintHtml_(k.rir)}</div></div>`; }).join('');
-}
-function auxReadSets_(){
-  return [...document.querySelectorAll('#auxSetsBox .aux-set')].map(row => ({
-    reps: parseInt(row.querySelector('.aux-rep').value,10),
-    tried: parseInt(row.querySelector('.aux-tried').value,10),
-    rir: row.querySelector('.aux-rir').value
-  }));
-}
-function auxRebuildSets_(){
-  const box = document.getElementById('auxSetsBox'), cnt = document.getElementById('auxSetCountInput');
-  if(!box || !cnt) return;
-  const n = Math.max(0, Math.min(10, parseInt(cnt.value,10) || 0));
-  box.innerHTML = auxSetInputsHtml_(n, auxReadSets_());
-}
 function auxRemoveWorkoutNoConfirm_(id){
   const rec = state.workouts.find(r => r.id===id);
   state.workouts = state.workouts.filter(r => r.id!==id);
@@ -2983,48 +2841,100 @@ function auxUpsertDay_(date, patch){
   render();
   return true;
 }
-function saveAuxEntry(){
-  const date = (document.getElementById('auxDateInput')||{}).value;
-  const grip = (document.getElementById('auxGripInput')||{}).value || '친업';
-  const band = (document.getElementById('auxBandInput')||{}).value || '';
-  const setsIn = auxReadSets_().filter(s => s.reps > 0);
-  if(!date || !setsIn.length){ alert('날짜와 세트별 정상 반복 횟수를 입력해주세요.'); return; }
-  if(setsIn.some(s => s.tried > 0 && s.tried < s.reps)){ alert('시도 횟수는 정상 반복 횟수보다 작을 수 없어요.'); return; }
-  const pullEx = {name:grip, part:'등', grip, band, sets:setsIn.map(s => { const o = {reps:s.reps}; if(s.tried > 0) o.tried = s.tried; if(s.rir !== '') o.rir = Number(s.rir); return o; })}; // reps=정상 반복, tried=시도(선택), rir=세트 끝 여유 횟수(추정)
-  auxUpsertDay_(date, {pull: pullEx});
+/* ---------- 2026-12-27-i: 턱걸이·매달리기 기록 창 — 한 창에서 한 번에 저장 ----------
+   저장 모양은 그대로(auxUpsertDay_). 손대지 않은 쪽(턱걸이/매달리기)은 다시 쓰지 않는다. RIR 5는 "5+"(유효 세트 제외). */
+let auxDraft_ = null;
+function auxLastPull_(before){ return auxDaily_().filter(d => d.pull && (!before || d.date<before)).pop() || null; }
+function auxLastHang_(before){ return auxDaily_().filter(d => d.hangs.length && (!before || d.date<before)).pop() || null; }
+function auxBlankSets_(n){ return Array.from({length:n}, () => ({reps:'', tried:'', rir:''})); }
+function auxDraftFor_(date){
+  const day = auxDaily_().find(d => d.date===date), last = auxLastPull_(date) || auxLastPull_();
+  const src = (day && day.pull) || (last && last.pull) || null;
+  const det = day && day.pull ? pullDet_(day) : [];
+  return {date, grip:src ? src.grip : '친업', band:src ? (src.band||'') : '',
+    sets: det.length ? det.map(x => ({reps:x.reps, tried:x.tried||'', rir:(x.rir===null||x.rir===undefined||x.rir==='') ? '' : String(Math.min(5, Number(x.rir)))})) : auxBlankSets_(3),
+    hangs: day && day.hangs.length ? day.hangs.map((v,i) => ({sec:v, max:!!(day.hangFlags||[])[i]})) : [{sec:'', max:false},{sec:'', max:false}],
+    pullDirty:false, hangDirty:false, more:false};
 }
-// 매달리기 입력(친업 뒤에 따로): 칸을 "+"로 늘려 여러 번 입력, 날짜를 고르면 그날 저장된 값을 불러온다.
-function auxHangRowHtml_(v){
-  const sec = (v && typeof v==='object') ? v.sec : v, mx = !!(v && typeof v==='object' && v.max);
-  const inp = 'padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel, transparent); width:80px; box-sizing:border-box;';
-  return `<div class="aux-hang-row" style="display:flex; gap:6px; align-items:center;"><input type="number" class="aux-hang" min="1" inputmode="numeric" placeholder="초" value="${sec||''}" style="${inp}"><span class="dim" style="font-size:12px;">초</span><label style="display:flex; gap:4px; align-items:center; font-size:12px; white-space:nowrap; cursor:pointer;"><input type="checkbox" class="aux-hang-max"${mx?' checked':''}>최대 측정</label><button type="button" onclick="auxHangRemove_(this)" style="background:none; border:none; color:var(--text-faint); cursor:pointer; font-size:15px;" aria-label="이 칸 삭제">✕</button></div>`;
+function auxSheet_(date){
+  uxCloseSheet_();
+  auxDraft_ = auxDraftFor_(date || todayISO());
+  const el = document.createElement('div');
+  el.className = 'ux-sheet aux-sheet';
+  el.innerHTML = '<div role="dialog" aria-modal="true" aria-label="턱걸이·매달리기 기록"></div>';
+  // 입력 중에 바깥을 잘못 눌러 사라지지 않게: 손댄 게 없을 때만 바깥 터치로 닫는다
+  el.addEventListener('click', e => { if(e.target.closest('.ux-close') || (e.target===el && !auxDraft_.pullDirty && !auxDraft_.hangDirty)){ uxCloseSheet_(); uxBackGuard_(); } });
+  document.body.appendChild(el);
+  auxSheetRender_();
+  uxBackGuard_();
 }
-function auxHangAdd_(){
-  const box = document.getElementById('auxHangBox'); if(!box) return;
-  if(box.querySelectorAll('.aux-hang-row').length >= 6){ alert('매달리기는 한 번에 6세트까지 입력할 수 있어요.'); return; }
-  box.insertAdjacentHTML('beforeend', auxHangRowHtml_(''));
+function auxSheetRender_(){
+  const box = document.querySelector('.aux-sheet > div'); if(!box) return;
+  const d = auxDraft_, top = box.scrollTop;
+  const grips = [...new Set(['친업','풀업', d.grip])];
+  const lp = auxLastPull_(d.date), lh = auxLastHang_(d.date);
+  const day = auxDaily_().find(x => x.date===d.date);
+  const sets = d.sets.map((x,i) => `<div class="aux-row">
+      <span class="dim">${i+1}세트</span>
+      <span class="aux-step"><button type="button" onclick="auxStep_(${i},-1)" aria-label="${i+1}세트 횟수 줄이기">−</button><input type="number" min="0" inputmode="numeric" placeholder="회" aria-label="${i+1}세트 정상 반복" value="${x.reps}" oninput="auxSet_(${i},'reps',this.value)"><button type="button" onclick="auxStep_(${i},1)" aria-label="${i+1}세트 횟수 늘리기">＋</button></span>
+      <span class="aux-rirs">${['0','1','2','3','4','5'].map(v => `<button type="button" aria-label="${i+1}세트 RIR ${v==='5'?'5 이상':v}" aria-pressed="${x.rir===v}" onclick="auxRir_(${i},'${v}')">${v==='5'?'5+':v}</button>`).join('')}</span>
+      ${d.more ? `<label class="aux-tried dim">시도 <input type="number" min="1" inputmode="numeric" value="${x.tried}" oninput="auxSet_(${i},'tried',this.value)"></label>` : ''}
+    </div>`).join('');
+  const hangs = d.hangs.map((h,i) => `<span class="aux-hang"><input type="number" min="1" inputmode="numeric" placeholder="초" aria-label="매달리기 ${i+1}번째 초" value="${h.sec}" oninput="auxHang_(${i},this.value)"><button type="button" aria-pressed="${h.max}" onclick="auxMax_(${i})" title="더는 못 버틸 때까지 매달린 기록">최대</button></span>`).join('');
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <b>${d.date===todayISO()?'오늘':d.date.slice(5)} · ${esc(d.grip)} · ${d.band?esc(d.band)+' 밴드':'밴드 없음'}</b>
+      <button type="button" class="aux-chip" aria-pressed="${d.more}" onclick="auxDraft_.more=!auxDraft_.more; auxSheetRender_()">바꾸기</button>
+    </div>
+    ${d.more ? `<div class="aux-opts">
+      <input type="date" aria-label="날짜" value="${d.date}" max="${todayISO()}" onchange="auxDate_(this.value)">
+      <select aria-label="그립" onchange="auxMeta_('grip',this.value)">${grips.map(g => `<option${g===d.grip?' selected':''}>${esc(g)}</option>`).join('')}</select>
+      <select aria-label="밴드" onchange="auxMeta_('band',this.value)"><option value="">밴드 없음</option>${[...new Set([...AUX_BAND_COLORS_, d.band].filter(Boolean))].map(c => `<option value="${esc(c)}"${c===d.band?' selected':''}>${esc(c)} 밴드</option>`).join('')}</select>
+    </div>` : ''}
+    ${lp || lh ? `<button type="button" class="aux-chip" style="margin-top:10px;" onclick="auxSame_()">지난번과 같게 채우기</button>
+      <div class="dim" style="font-size:12px; margin-top:4px;">${[lp ? `친업 ${lp.pull.sets.join('·')}회(${lp.date.slice(5)})` : '', lh ? `매달리기 ${lh.hangs.join('·')}초(${lh.date.slice(5)})` : ''].filter(Boolean).join(' · ')}</div>` : ''}
+    <div class="dim" style="font-size:12px; margin:12px 0 2px;">횟수 · RIR(같은 자세로 몇 번 더 할 수 있었나) · 유효 세트 = ${PULL_SET_MIN_REPS_}회 이상 + RIR 0~${PULL_RIR_MAX_}</div>
+    ${sets}
+    ${d.sets.length<10 ? '<button type="button" class="aux-chip" onclick="auxDraft_.sets.push({reps:\'\',tried:\'\',rir:\'\'}); auxSheetRender_()">＋ 세트</button>' : ''}
+    <b style="display:block; margin-top:16px;">매달리기(초)</b>
+    <div class="aux-hangs">${hangs}${d.hangs.length<6 ? '<button type="button" class="aux-chip" onclick="auxDraft_.hangs.push({sec:\'\',max:false}); auxSheetRender_()">＋ 칸</button>' : ''}</div>
+    <button type="button" class="ux-close" style="background:var(--c-good); color:#fff;" onclick="event.stopPropagation(); auxSave_()">${day?'고쳐서 저장':'한 번에 저장'}</button>
+    <button type="button" class="ux-close" style="background:transparent; color:var(--text-dim); margin-top:4px;">닫고 돌아가기</button>`;
+  box.scrollTop = top;
 }
-function auxHangRemove_(btn){
-  const box = document.getElementById('auxHangBox'); if(!box) return;
-  const rows = box.querySelectorAll('.aux-hang-row');
-  if(rows.length <= 1){ const i = btn.parentElement.querySelector('.aux-hang'); if(i) i.value=''; return; }
-  btn.parentElement.remove();
+function auxMeta_(k, v){ auxDraft_[k] = v; auxDraft_.pullDirty = true; auxSheetRender_(); }
+function auxSet_(i, k, v){ auxDraft_.sets[i][k] = v; auxDraft_.pullDirty = true; }
+function auxStep_(i, n){ const x = auxDraft_.sets[i]; const v = Math.max(0, (parseInt(x.reps,10)||0) + n); x.reps = v || ''; auxDraft_.pullDirty = true; auxSheetRender_(); }
+function auxRir_(i, v){ const x = auxDraft_.sets[i]; x.rir = x.rir===v ? '' : v; auxDraft_.pullDirty = true; auxSheetRender_(); }
+function auxHang_(i, v){ auxDraft_.hangs[i].sec = v; auxDraft_.hangDirty = true; }
+function auxMax_(i){ auxDraft_.hangs[i].max = !auxDraft_.hangs[i].max; auxDraft_.hangDirty = true; auxSheetRender_(); }
+function auxSame_(){
+  const d = auxDraft_, lp = auxLastPull_(d.date), lh = auxLastHang_(d.date);
+  if(lp){ d.grip = lp.pull.grip; d.band = lp.pull.band||''; d.sets = lp.pull.sets.map(r => ({reps:r, tried:'', rir:''})); d.pullDirty = true; }
+  if(lh){ d.hangs = lh.hangs.map(v => ({sec:v, max:false})); d.hangDirty = true; }
+  auxSheetRender_();
 }
-function auxHangPrefill_(){
-  const date = (document.getElementById('auxHangDate')||{}).value, box = document.getElementById('auxHangBox');
-  if(!box) return;
-  const day = auxDaily_().find(d => d.date===date);
-  const vals = day && day.hangs.length ? day.hangs.map((v,i) => ({sec:v, max:!!(day.hangFlags||[])[i]})) : [''];
-  box.innerHTML = vals.map(auxHangRowHtml_).join('');
+// 날짜를 바꾸면: 그날 기록이 있으면 불러오고, 없으면 지금 적던 값을 그대로 옮긴다
+function auxDate_(date){
+  if(!date) return;
+  if(auxDaily_().some(x => x.date===date) || (!auxDraft_.pullDirty && !auxDraft_.hangDirty)) auxDraft_ = Object.assign(auxDraftFor_(date), {more:true});
+  else auxDraft_.date = date;
+  auxSheetRender_();
 }
-function saveHangEntry(){
-  const date = (document.getElementById('auxHangDate')||{}).value;
-  const hangs = [...document.querySelectorAll('#auxHangBox .aux-hang-row')].map(r => ({sec:Number(r.querySelector('.aux-hang').value), max:!!(r.querySelector('.aux-hang-max')||{}).checked})).filter(x => x.sec>0);
-  if(!date){ alert('날짜를 입력해주세요.'); return; }
-  const day = auxDaily_().find(d => d.date===date);
-  if(!hangs.length && !(day && day.hangs.length)){ alert('매달리기 시간(초)을 입력해주세요.'); return; }
-  if(!hangs.length && !confirm(`${date} 매달리기 기록을 삭제할까요? (턱걸이 기록은 그대로 둬요)`)) return;
-  auxUpsertDay_(date, {hangs});
+function auxSave_(){
+  const d = auxDraft_, day = auxDaily_().find(x => x.date===d.date);
+  const setsIn = d.sets.map(x => ({reps:parseInt(x.reps,10), tried:parseInt(x.tried,10), rir:x.rir})).filter(x => x.reps>0);
+  const hangs = d.hangs.map(h => ({sec:Number(h.sec), max:!!h.max})).filter(h => h.sec>0);
+  if(setsIn.some(x => x.tried>0 && x.tried<x.reps)){ alert('시도 횟수는 정상 반복 횟수보다 작을 수 없어요.'); return; }
+  const patch = {};
+  if(d.pullDirty && setsIn.length) patch.pull = {name:d.grip, part:'등', grip:d.grip, band:d.band, sets:setsIn.map(x => { const o = {reps:x.reps}; if(x.tried>0) o.tried = x.tried; if(x.rir!=='') o.rir = Number(x.rir); return o; })};
+  if(d.hangDirty && hangs.length) patch.hangs = hangs;
+  else if(d.hangDirty && day && day.hangs.length && confirm(`${d.date} 매달리기 기록을 지울까요? (턱걸이 기록은 그대로 둬요)`)) patch.hangs = [];
+  if(patch.pull===undefined && patch.hangs===undefined){
+    if(day && !d.pullDirty && !d.hangDirty){ uxCloseSheet_(); uxBackGuard_(); return; }
+    alert('횟수나 초를 먼저 넣어 주세요.'); return;
+  }
+  if(auxUpsertDay_(d.date, patch)){ uxCloseSheet_(); uxBackGuard_(); }
 }
 function deleteAuxDay_(date){
   const day = auxDaily_().find(d => d.date===date);
@@ -3038,18 +2948,11 @@ function deleteAuxDay_(date){
   render();
 }
 // 2026-11-09-j: 턱걸이 카드 개편(A+B+C) — 숫자 정의 교정(유효 세트 기준)·세트 막대 그래프·접이식 진행 코치(승급/2주 평가/매달리기 이정표)
-const PULL_EVAL_START_ = '2026-11-09'; // 새 훈련 방식 시작일 — 2주 평가는 시작일 + 14일
-const PULL_EVAL_DAYS_ = 14;
 const PULL_STAGES_ = [{lo:6, hi:8}, {lo:8, hi:10}, {lo:10, hi:12}];
 const PULL_HANG_MILESTONES_ = [45, 50, 55, 60]; // 연속 최대 이정표(60초는 개인 목표)
-let pullCoachOpen_ = false;
 function pullEvalGet_(){ try{ return JSON.parse(localStorage.getItem('pullEval_v1') || '{}') || {}; }catch(e){ return {}; } }
 function pullEvalSet_(patch){ try{ localStorage.setItem('pullEval_v1', JSON.stringify(Object.assign(pullEvalGet_(), patch))); }catch(e){} render(); }
 function pullAddDays_(iso, n){ const d = new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-function pullEvalDate_(){ return pullAddDays_(PULL_EVAL_START_, PULL_EVAL_DAYS_); }
-function pullEvalDLeft_(){ return Math.round((new Date(pullEvalDate_()+'T00:00:00') - new Date(todayISO()+'T00:00:00')) / 86400000); }
-function pullCoachOpen(){ pullCoachOpen_ = true; render(); setTimeout(() => { const e = document.getElementById('pullCoach'); if(e) e.scrollIntoView({behavior:'smooth', block:'center'}); }, 50); }
-function pullEvalAck_(){ pullEvalSet_({ack:true}); }
 function pullDet_(d){ return d.pull ? ((d.pull.det && d.pull.det.length) ? d.pull.det : d.pull.sets.map(r => ({reps:r}))) : []; }
 function pullRirNum_(s){ return (s.rir===null || s.rir===undefined || s.rir==='') ? null : Number(s.rir); }
 function pullSetColor_(s){
@@ -3076,30 +2979,10 @@ function pullSetBarsSvg_(ses, st){
   });
   return o + `<text x="${pl+2}" y="${H-1}" font-size="8" fill="var(--text-faint)">${esc(ses[0].band||'밴드 없음')} 밴드 →</text></svg>`;
 }
-function pullHangBarsSvg_(hd){
-  if(!hd.length) return '';
-  const W=340, H=110, pl=26, pb=24, pt=8;
-  const mx = Math.max(65, ...hd.flatMap(d => d.hangs));
-  const y = v => pt + (H-pt-pb)*(1-v/mx);
-  const gw = (W-pl-6)/hd.length;
-  let o = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;" role="img" aria-label="날짜별 매달리기 막대 그래프">`;
-  o += `<line x1="${pl}" x2="${W-4}" y1="${y(60).toFixed(1)}" y2="${y(60).toFixed(1)}" stroke="var(--c-accent)" stroke-dasharray="4 3"/><text x="${pl-4}" y="${(y(60)+3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--c-accent)">60</text>`;
-  hd.forEach((d,i) => {
-    const x0 = pl + i*gw + 4, bw = (gw-8)/d.hangs.length;
-    d.hangs.forEach((v,j) => {
-      const mxf = !!(d.hangFlags||[])[j];
-      o += `<rect x="${(x0+j*bw).toFixed(1)}" y="${y(v).toFixed(1)}" width="${Math.max(bw-2,2).toFixed(1)}" height="${((H-pb)-y(v)).toFixed(1)}" rx="2" fill="${mxf?'var(--c-accent)':'var(--c-neutral)'}" opacity="${mxf?1:0.5}"/>`;
-      if(mxf) o += `<text x="${(x0+j*bw+(bw-2)/2).toFixed(1)}" y="${(y(v)-3).toFixed(1)}" text-anchor="middle" font-size="9" fill="var(--c-accent)">★${v}</text>`;
-    });
-    o += `<text x="${(pl+i*gw+gw/2).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="8.5" fill="var(--text-dim)">${d.date.slice(5)}</text>`;
-  });
-  return o + '</svg>';
-}
-function pullCoachHtml_(ses, days, thisWk, homeWk){
+function pullCoachHtml_(ses, days){
   const ev = pullEvalGet_();
   const stIdx = Math.min(Math.max(Number(ev.stage)||0,0), PULL_STAGES_.length-1), st = PULL_STAGES_[stIdx];
-  const ck = (ok, t, sub) => `<div style="display:flex; gap:8px; font-size:12px; line-height:1.55; margin-top:4px;"><span style="color:${ok===true?'var(--c-good)':ok===false?'var(--c-warn)':'var(--text-faint)'}; font-weight:700;">${ok===true?'✓':ok===false?'✗':'○'}</span><span>${t}${sub?` <span class="dim" style="font-size:12px;">${sub}</span>`:''}</span></div>`;
-  const bar = (label, cur, tot, note) => `<div style="margin-top:8px;"><div style="display:flex; justify-content:space-between; font-size:12px;"><span>${label}</span><span class="mono">${cur}/${tot}</span></div><div style="height:6px; border-radius:3px; background:var(--c-track, var(--border)); overflow:hidden; margin-top:3px;"><div style="height:100%; width:${Math.min(100,Math.round(cur/tot*100))}%; background:var(--c-good);"></div></div>${note?`<div class="dim" style="font-size:12px; margin-top:2px;">${note}</div>`:''}</div>`;
+  const ck = (ok, t, sub) => `<div style="display:flex; gap:8px; font-size:12px; line-height:1.55; margin-top:4px;"><span style="color:${ok===true?'var(--c-good)':ok===false?'var(--c-warn)':'var(--text-faint)'}; font-weight:700;">${ok===true?'✓':ok===false?'✗':'○'}</span><span>${t}${sub?` <span class="dim">${sub}</span>`:''}</span></div>`;
   const sub = t => `<div style="margin-top:12px; font-size:12.5px; font-weight:600;">${t}</div>`;
   // 승급: 직전 3세션
   const okUp = s => s.det.length>=3 && s.det.every(x => isValidPullSet_(x) && x.reps>=st.hi && pullRirNum_(x)>=2);
@@ -3109,124 +2992,52 @@ function pullCoachHtml_(ses, days, thisWk, homeWk){
   // 보라 밴드(3×12 단계)
   const ok12 = s => s.det.length>=3 && s.det.every(x => isValidPullSet_(x) && x.reps>=12 && pullRirNum_(x)>=2);
   const purple2 = ses.length>=2 && ok12(ses[ses.length-1]) && ok12(ses[ses.length-2]);
-  // 2주 평가
-  const evDate = pullEvalDate_(), dLeft = pullEvalDLeft_();
-  const win = ses.filter(s => s.date>=PULL_EVAL_START_ && s.date<evDate);
-  const allValid = win.length ? win.every(s => s.det.every(isValidPullSet_)) : null;
-  const lastRir = win.length ? win.every(s => { const r = pullRirNum_(s.det[s.det.length-1]); return r!==null && r>=1 && r<=3; }) : null;
-  const tg = (key, label) => { const v = ev[key]; const b = (val, t) => `<button type="button" onclick="pullEvalSet_({${key}:${val}})" style="padding:3px 10px; border-radius:12px; border:1px solid var(--border); font-size:12px; cursor:pointer; background:${v===val?'var(--c-good-soft)':'transparent'}; color:var(--text);">${t}</button>`; return `<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:5px; font-size:12px;"><span style="flex:1 1 150px;">${label}</span>${b(true,'이상 없음')}${b(false,'문제 있음')}</div>`; };
-  const manualOk = ev.pain===true && ev.recov===true;
-  const autoOk = allValid===true && lastRir===true && win.length>=4; // 2주 약 2회/주 이상(≥4세션) 수행
-  const verdict = (win.length<4) ? ['○','세션이 아직 부족해요(2주간 4회 이상 권장)','var(--text-dim)']
-    : (autoOk && manualOk) ? ['✓','주 3회 전환을 검토해도 좋아요(통증·회복 이상 없음 기준)','var(--c-good)']
-    : (ev.pain===false || ev.recov===false) ? ['✗','통증·회복 문제가 있어 전환 보류 — 현재 빈도 유지','var(--c-warn)']
-    : ['○','수동 항목(통증·회복)을 확인하면 판정돼요','var(--text-dim)'];
   const maxHang = days.reduce((m,d) => d.hangs.reduce((mm,v,i) => (d.hangFlags||[])[i] ? Math.max(mm,v) : mm, m), 0);
-  const ms = PULL_HANG_MILESTONES_.map(t => { const ok = maxHang>=t; return `<div style="flex:1; text-align:center; border-radius:8px; padding:6px 2px; font-size:12px; font-weight:700; background:${ok?'var(--c-good-soft)':'var(--panel-alt)'}; color:${ok?'var(--c-good)':'var(--text-dim)'};">${t}초<div style="font-size:12px; font-weight:500;">${ok?'달성':'대기'}</div></div>`; }).join('');
-  const stBtns = PULL_STAGES_.map((s,i) => `<button type="button" onclick="pullEvalSet_({stage:${i}})" style="padding:4px 10px; border-radius:12px; border:1px solid var(--border); font-size:12px; cursor:pointer; background:${i===stIdx?'var(--c-good-soft)':'transparent'}; color:var(--text); font-weight:${i===stIdx?700:500};">3×${s.lo}~${s.hi}회</button>`).join('');
-  const summary = `진행 코치 · ${up2 && nextSt ? '승급 가능' : '현재 단계 유지'} · 2주 평가 ${dLeft>0?'D-'+dLeft:(ev.ack?'완료':'시점 도래')}`;
-  return `<details id="pullCoach" ${pullCoachOpen_?'open':''} ontoggle="pullCoachOpen_=this.open" style="margin-top:14px; border:1px solid var(--border); border-radius:10px; padding:8px 12px;">
-    <summary style="cursor:pointer; font-size:12.5px; font-weight:600; color:var(--c-accent);">${summary}</summary>
-    <div style="margin-top:8px;">
-      <div style="font-size:12.5px; font-weight:600;">현재 단계 <span class="dim" style="font-weight:500; font-size:12px;">(직접 선택 · 녹색 밴드 · RIR 2~3 · 휴식 3분)</span></div>
-      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">${stBtns}</div>
-      ${bar('이번 주 인정 진행(턱걸이 유효 세트)', Math.min(thisWk.sets, PULL_WEEK_MIN_SETS_), PULL_WEEK_MIN_SETS_, `수행 ${thisWk.days}/${PULL_WEEK_MIN_DAYS_}일 → ${homeWk && homeWk.homeTier ? `홈트 전체 기준 근력 +${homeWk.homeTier}회 인정 중` : '홈트 전체(맨몸·밴드 등 포함) 기준 아직 조건 미달'}`)}
-      ${sub(nextSt ? `다음 단계(3×${nextSt.lo}~${nextSt.hi}회) 승급 조건` : '승급 조건 — 마지막 단계예요')}
-      ${nextSt ? `<div class="dim" style="font-size:12px;">3세트 모두 ${st.hi}회 + RIR 2 이상, 2회 연속</div>
-      ${rec3.length ? rec3.map(s => ck(okUp(s), `${s.date.slice(5)} 세션`, okUp(s)?'조건 충족':'미충족')).join('') : ck(null,'기록 없음','')}
-      ${ck(up2, up2 ? `올려도 돼요 → 3×${nextSt.lo}~${nextSt.hi}회로 선택` : '2회 연속 충족 전이에요','')}` : ''}
-      ${sub('보라 밴드 전환 검토')}
-      <div class="dim" style="font-size:12px;">3세트 모두 12회 + RIR 2 이상, 2회 연속 (밴드별 보조 강도 차이는 미확인 — 바꾼 첫 세션은 횟수를 낮춰 시작)</div>
-      ${ck(stIdx===2 ? purple2 : null, stIdx===2 ? (purple2 ? '조건 충족 — 보라 밴드를 시도해 보세요' : '아직 조건 전이에요') : '3×10~12회 단계에서 검토해요','')}
-      ${sub(`2주 평가 (${PULL_EVAL_START_.slice(5)} ~ ${pullAddDays_(evDate,-1).slice(5)}, 평가일 ${evDate.slice(5)})`)}
-      ${ck(win.length>=4 ? true : null, `2주간 수행 ${win.length}세션`, '4세션 이상 권장')}
-      ${ck(allValid, '모든 세트가 유효(정상 5회↑·RIR 입력)', allValid===false?'RIR 미입력/무효 세트가 있어요':'')}
-      ${ck(lastRir, '마지막 세트까지 RIR 1~3', '')}
-      ${tg('pain','어깨·팔꿈치 통증')}${tg('recov','다음 운동일까지 회복')}
-      <div style="margin-top:8px; font-size:12px; font-weight:600; color:${verdict[2]};">${verdict[0]} ${verdict[1]}</div>
-      ${ev.ack?'':`<button type="button" onclick="pullEvalAck_()" style="margin-top:8px; padding:5px 12px; border-radius:8px; border:1px solid var(--border); background:transparent; color:var(--text); font-size:12px; cursor:pointer;">평가 확인함 (알림 끄기)</button>`}
-      ${sub('매달리기 이정표 (연속 최대 · 60초는 개인 목표)')}
-      <div style="display:flex; gap:6px; margin-top:6px;">${ms}</div>
-      <div class="dim" style="font-size:12px; margin-top:4px;">${maxHang ? `현재 연속 최대 ${maxHang}초(최대 측정 체크 기록)` : '"최대 측정"을 체크한 기록이 아직 없어요'} · 훈련 세트는 측정값의 약 70%</div>
-      <div class="dim" style="font-size:12px; margin-top:10px; line-height:1.5;">단계·승급 기준은 이 앱의 실전 기준(Interpretation)이며 가이드라인 수치가 아니에요. 통증·회복 체크와 단계 선택은 이 기기에만 저장돼요.</div>
-    </div>
-  </details>`;
+  const ms = PULL_HANG_MILESTONES_.map(t => { const ok = maxHang>=t; return `<div style="flex:1; text-align:center; border-radius:8px; padding:6px 2px; font-size:12px; font-weight:700; background:${ok?'var(--c-good-soft)':'var(--panel)'}; color:${ok?'var(--c-good)':'var(--text-dim)'};">${t}초<div style="font-size:12px; font-weight:500;">${ok?'달성':'대기'}</div></div>`; }).join('');
+  const stBtns = PULL_STAGES_.map((s,i) => `<button type="button" class="aux-chip" aria-pressed="${i===stIdx}" onclick="pullEvalSet_({stage:${i}})">${i+1}단계 3×${s.lo}~${s.hi}</button>`).join('');
+  return `<div style="margin-top:14px;">
+    <div style="font-size:12.5px; font-weight:600;">진행 코치 · ${up2 && nextSt ? '승급 가능' : '현재 단계 유지'}</div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">${stBtns}</div>
+    ${sub(nextSt ? `다음 단계(3×${nextSt.lo}~${nextSt.hi}회) 승급 조건` : '승급 조건 — 마지막 단계예요')}
+    ${nextSt ? `<div class="dim" style="font-size:12px;">3세트 모두 ${st.hi}회 + RIR 2 이상, 2회 연속</div>
+    ${rec3.length ? rec3.map(s => ck(okUp(s), `${s.date.slice(5)} 세션`, okUp(s)?'조건 충족':'미충족')).join('') : ck(null,'기록 없음','')}
+    ${ck(up2, up2 ? `올려도 돼요 → 3×${nextSt.lo}~${nextSt.hi}회로 선택` : '2회 연속 충족 전이에요','')}` : ''}
+    ${stIdx===2 ? sub('보라 밴드 전환 검토') + ck(purple2, purple2 ? '조건 충족 — 보라 밴드를 시도해 보세요' : '3세트 모두 12회 + RIR 2 이상, 2회 연속이면 검토') : ''}
+    ${sub('매달리기 이정표 (연속 최대 · 60초는 개인 목표)')}
+    <div style="display:flex; gap:6px; margin-top:6px;">${ms}</div>
+    <div class="dim" style="font-size:12px; margin-top:4px;">${maxHang ? `현재 연속 최대 ${maxHang}초` : '"최대"를 누르고 저장한 기록이 아직 없어요'}</div>
+    ${sub('쉬는 시간')}
+    <div class="dim" style="font-size:12px;">친업 세트 사이 3분 · 친업 뒤 매달리기까지 2~3분 · 매달리기 세트 사이 2분</div>
+  </div>`;
 }
 function renderPullupCard_(){
   const days = auxDaily_();
-  const pullDays = days.filter(d => d.pull), hangDays = days.filter(d => d.hangs.length);
-  const lab = p => p ? [p.grip, p.band ? p.band+' 밴드' : ''].filter(Boolean).join(' · ') : '';
-  const ev = pullEvalGet_();
-  const st = PULL_STAGES_[Math.min(Math.max(Number(ev.stage)||0,0), PULL_STAGES_.length-1)];
+  const pullDays = days.filter(d => d.pull);
   const ses = pullDays.map(d => ({date:d.date, band:d.pull.band||'', grip:d.pull.grip, det:pullDet_(d)}));
-  // A: 유효 세트 중 최고 / 연속 최대(측정)
-  let bestV = null, legacyMax = 0;
-  ses.forEach(s => s.det.forEach(x => { if(isValidPullSet_(x)){ if(!bestV || x.reps>bestV.reps || (x.reps===bestV.reps && s.date>bestV.date)) bestV = {reps:x.reps, rir:pullRirNum_(x), date:s.date, grip:s.grip, band:s.band}; } else legacyMax = Math.max(legacyMax, x.reps); }));
-  let bestM = null, anyMax = 0;
-  hangDays.forEach(d => d.hangs.forEach((v,i) => { anyMax = Math.max(anyMax, v); if((d.hangFlags||[])[i] && (!bestM || v>bestM.v || (v===bestM.v && d.date>bestM.date))) bestM = {v, date:d.date}; }));
-  const wkDates = getWeekDates(isoWeekKey(todayISO()));
-  const thisWk_ = pullWeekInfo_(wkDates); // 턱걸이만 본 참고용 숫자(세트·일) — 근력 +N 판정 자체는 아래 homeThisWk_(홈트 전체 합산) 기준
-  // 2026-11-22-d: "유효 세트 n/6 → 근력 +1"은 2026-11-22c부터 턱걸이 혼자가 아니라 맨몸·밴드 등 홈트 전체를
-  // 합산한 기준(홈트 전체 상한 1회, 6세트=0.5회·12세트=1회)으로 바뀌었다 — 이 카드·인사이트의 판정 문구도 맞춘다.
-  const homeWk_ = dates => flexWeekStats_(statWorkouts_(), dates);
-  const homeThisWk_ = homeWk_(wkDates);
-  const wkHang = hangDays.filter(d => wkDates.includes(d.date)).reduce((s,d) => s + d.hangs.reduce((a,b)=>a+b,0), 0);
-  const box = 'border:1px solid var(--border); border-radius:10px; padding:10px 12px;';
-  const mini = `<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
-    <div style="${box}"><div class="dim" style="font-size:12px;">유효 세트 중 최고 (정상 반복)</div>
-      <div style="font-size:22px; font-weight:700; color:var(--c-good);">${bestV ? bestV.reps+'회' : '—'}</div>
-      <div class="dim" style="font-size:12px;">${bestV ? esc(lab({grip:bestV.grip, band:bestV.band}))+' · '+bestV.date.slice(5)+' · RIR '+bestV.rir : '유효 세트 없음 (RIR 입력 필요)'}</div>
-      <div class="dim" style="font-size:12px; margin-top:2px;">목표 ${st.lo}~${st.hi}회 · RIR 2~3${legacyMax ? ` · RIR 없는 옛 기록 최고 ${legacyMax}회는 제외` : ''}</div></div>
-    <div style="${box}"><div class="dim" style="font-size:12px;">매달리기 연속 최대 (측정)</div>
-      <div style="font-size:22px; font-weight:700; color:var(--c-good);">${bestM ? bestM.v+'초' : '—'}</div>
-      <div class="dim" style="font-size:12px;">${bestM ? bestM.date.slice(5)+' 측정 · 목표 60초(개인)' : '"최대 측정" 체크한 기록 없음'+(anyMax?` · 참고: 단일 세트 최고 ${anyMax}초`:'')}</div>
-      <div class="dim" style="font-size:12px; margin-top:2px;">이번 주 누적 ${wkHang}초(훈련 세트 포함)</div></div></div>`;
-  // B: 그래프
-  const legend = '<div class="dim" style="font-size:12px; display:flex; gap:10px; flex-wrap:wrap; margin:4px 0 6px;"><span><span style="color:var(--c-good);">■</span> RIR 2~3(목표)</span><span><span style="color:var(--c-warn);">■</span> RIR 0~1(강함)</span><span><span style="color:var(--c-neutral);">■</span> RIR 4</span><span><span style="color:var(--text-faint); opacity:.6;">■</span> 무효(RIR 없음·5+·5회 미만)</span></div>';
-  const chartSes = ses.slice(-8), chartHang = hangDays.slice(-8);
-  const charts = days.length ? `<div style="font-size:12.5px; font-weight:600;">친업 — 세션별 세트 <span class="dim" style="font-weight:500; font-size:12px;">(막대 = 정상 반복, 음영 = 목표 ${st.lo}~${st.hi}회, 최근 8회)</span></div>${legend}${pullSetBarsSvg_(chartSes, st) || '<div class="dim" style="font-size:12px;">턱걸이 기록이 없어요.</div>'}
-    <div class="dim" style="font-size:12px; margin:2px 0 12px;">밴드가 바뀌면 그 지점에 구분선이 표시돼요 · 점선 12회 = 보라 밴드 검토선</div>
-    <div style="font-size:12.5px; font-weight:600;">매달리기 — 날짜별 세트 <span class="dim" style="font-weight:500; font-size:12px;">(★ 진한 보라 = 최대 측정, 연한 파랑 = 훈련 세트, 점선 60초 = 개인 목표)</span></div>${pullHangBarsSvg_(chartHang) || '<div class="dim" style="font-size:12px;">매달리기 기록이 없어요.</div>'}<div style="margin-bottom:12px;"></div>` : '';
-  // A: 표
-  const rows = days.slice(-7).reverse().map(d => {
-    const det = pullDet_(d), vs = det.filter(isValidPullSet_).length, legacy = d.pull && det.length && det.every(x => pullRirNum_(x)===null);
+  const wk = pullWeekInfo_(getWeekDates(isoWeekKey(todayISO())));
+  const lp = auxLastPull_(), lh = auxLastHang_();
+  const lastTxt = [lp ? `${lp.pull.sets.join('·')}회(${lp.date.slice(5)})` : '', lh ? `${lh.hangs.join('·')}초(${lh.date.slice(5)})` : ''].filter(Boolean).join(' · ');
+  const all = days.slice().reverse();
+  const rows = previewRows('auxDays', all).map(d => {
+    const det = pullDet_(d), vs = det.filter(isValidPullSet_).length;
     const setTxt = det.map(x => `${x.reps}<span class="dim" style="font-size:12px;">/${pullRirTxt_(x)}</span>`).join(' · ');
     const hg = d.hangs.map((v,i) => (d.hangFlags||[])[i] ? `★${v}` : String(v)).join('·');
+    const btn = 'display:block; background:none; border:none; cursor:pointer; font-size:12px; min-height:28px; white-space:nowrap;';
     return `<tr><td style="text-align:left; white-space:nowrap; font-family:var(--font-body);">${d.date.slice(5)}${d.pull ? `<div class="dim" style="font-size:12px;">${esc([d.pull.grip, d.pull.band].filter(Boolean).join('·'))}</div>` : ''}</td>
-    <td class="mono" style="text-align:left;">${d.pull ? setTxt+(legacy?'<div class="dim" style="font-size:12px;">RIR 없는 옛 기록</div>':'') : '—'}</td>
-    <td class="mono">${d.pull ? vs+'/'+det.length : '—'}</td>
-    <td class="mono">${d.hangs.length ? hg+'초' : '—'}</td>
-    <td><button onclick="deleteAuxDay_('${d.date}')" style="background:none; border:none; color:var(--text-faint); cursor:pointer; font-size:12px;">삭제</button></td></tr>`; }).join('');
-  const weeks = {};
-  days.forEach(d => { const k = auxWeekKey_(d.date); const w = weeks[k] || (weeks[k] = {k, total:0, hang:0}); if(d.pull) w.total += d.pull.sets.reduce((a,b)=>a+b,0); w.hang += d.hangs.reduce((a,b)=>a+b,0); });
-  const wk = Object.values(weeks).sort((a,b) => b.k.localeCompare(a.k)).slice(0,4);
-  const chip = (t, ok) => `<span style="display:inline-block; font-size:12px; font-weight:700; padding:1px 7px; border-radius:9px; background:${ok?'var(--c-good-soft)':'var(--c-neutral-soft)'}; color:${ok?'var(--c-good)':'var(--c-neutral)'};">${t}</span>`;
-  // 2026-11-22-d: "근력 +1" 칼럼은 턱걸이만으로 판정하던 옛 규칙(pullWeekInfo_.bonus) — 홈트 전체 합산
-  // 기준(homeWk_)으로 바꾼다. 턱걸이만 본 세트·일수는 그 앞 칼럼에 참고용으로 남긴다.
-  const weekRows = wk.map(w => {
-    const weekDates = Array.from({length:7}, (_,i) => pullAddDays_(w.k, i));
-    const pullInfo = pullWeekInfo_(weekDates), homeInfo = homeWk_(weekDates);
-    return `<tr><td style="text-align:left; white-space:nowrap;">${w.k.slice(5)}~</td><td class="mono" style="white-space:nowrap;">${pullInfo.days}일·${pullInfo.sets}/${PULL_WEEK_MIN_SETS_}</td><td>${chip(homeInfo.homeTier?`+${homeInfo.homeTier}회`:'0회', !!homeInfo.homeTier)}</td><td class="mono">${w.total||'—'}${w.total?'회':''}</td><td class="mono">${w.hang?w.hang+'초':'—'}</td></tr>`;
-  }).join('');
-  const dLeft = pullEvalDLeft_();
-  const banner = (!ev.ack && dLeft<=3) ? `<div class="no-print" style="border:1px solid var(--c-accent); border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:12.5px; line-height:1.55;"><b style="color:var(--c-accent);">${dLeft>0?`2주 평가 D-${dLeft}`:dLeft===0?'오늘이 2주 평가일이에요':'2주 평가 시점이 지났어요'}</b> (${pullEvalDate_().slice(5)}) — 주 3회 전환·승급 여부를 확인해 보세요. <button type="button" onclick="pullCoachOpen()" style="margin-left:6px; padding:4px 10px; border-radius:8px; border:none; background:var(--c-accent); color:#fff; font-size:12px; cursor:pointer;">평가 열기</button></div>` : '';
+    <td class="mono" style="text-align:left; white-space:normal;">${d.pull ? `${setTxt} <span class="dim" style="font-size:12px;">유효 ${vs}</span>` : '—'}${d.hangs.length ? `<div class="dim" style="font-size:12px;">매달리기 ${hg}초</div>` : ''}</td>
+    <td style="width:1%; padding-left:4px; padding-right:4px;"><button onclick="auxSheet_('${d.date}')" style="${btn} color:var(--c-accent);">수정</button><button onclick="deleteAuxDay_('${d.date}')" style="${btn} color:var(--text-faint);">삭제</button></td></tr>`; }).join('');
+  const inner = days.length ? `
+    <div style="overflow-x:auto;"><table class="data-table pull-tbl" style="width:100%;"><tbody>${rows}</tbody></table></div>
+    ${listToggleRow('auxDays', all.length)}
+    ${pullDays.length ? `<div style="font-size:12.5px; font-weight:600; margin-top:12px;">친업 세트 <span class="dim" style="font-weight:500;">(최근 8회 · 녹 RIR 2~3 · 빨강 0~1 · 파랑 4)</span></div>${pullSetBarsSvg_(ses.slice(-8), PULL_STAGES_[Math.min(Math.max(Number(pullEvalGet_().stage)||0,0), PULL_STAGES_.length-1)])}` : ''}
+    ${pullCoachHtml_(ses, days)}` : '<div class="empty-state" style="padding:18px 10px;">아직 기록이 없어요.</div>';
   return `<section class="card">
-    <div class="section-label good">${secNum('W4e')}턱걸이 · 매달리기 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 보조운동 · 주간 실적 카드에 함께 표시</span></div>
-    <div class="dim" style="font-size:12px; margin:-2px 0 10px;">주간 점수 반영(월~일): 홈트(맨몸·밴드·턱걸이 등 합산) ${homeProgressText_(homeThisWk_)}${homeThisWk_.homeTier ? ' <b style="color:var(--c-good)">인정 중</b>' : ''} <span class="dim">(턱걸이만 보면 유효 세트 ${thisWk_.sets}세트 · 수행 ${thisWk_.days}일)</span> (정상 가동범위 5회 이상 + RIR 0~4 입력한 세트만 유효, 매달리기 제외, 홈트 주 최대 +1·근력 합계 상한 2회, 앱 내부 점수일 뿐 전신 근력운동 1회와 같다는 뜻은 아니에요)</div>
-    ${banner}
-    ${auxFormHtml_(days)}
-    ${auxHangFormHtml_()}
-    ${days.length ? mini : ''}
-    ${charts}
-    ${days.length ? '' : '<div class="empty-state" style="padding:18px 10px;">아직 턱걸이·매달리기 기록이 없어요. 위에서 입력해 추가해보세요.</div>'}
-    <div style="overflow-x:auto;${days.length ? '' : ' display:none;'}"><table class="data-table pull-tbl">
-      <thead><tr><th style="text-align:left">날짜</th><th style="text-align:left">세트 (정상 반복/RIR)</th><th>유효</th><th>매달리기</th><th></th></tr></thead>
-      <tbody>${rows}</tbody></table></div>
-    <div class="dim" style="font-size:12px; margin:14px 0 4px;${days.length ? '' : ' display:none;'}">주간 (월~일 · 턱걸이 유효 세트·일수는 참고용, "홈트 가산"은 맨몸·밴드 등 포함 전체 합산 기준 · 이번 주는 진행 중)</div>
-    <div style="overflow-x:auto;${days.length ? '' : ' display:none;'}"><table class="data-table pull-tbl">
-      <thead><tr><th style="text-align:left">주</th><th>턱걸이 유효일·세트</th><th>홈트 가산</th><th>반복 합계</th><th>매달리기</th></tr></thead>
-      <tbody>${weekRows}</tbody></table></div>
-    ${pullCoachHtml_(ses, days, thisWk_, homeThisWk_)}
+    <div class="section-label good">${secNum('W4e')}턱걸이 · 매달리기</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+      <div style="font-size:14px; min-width:0;">이번 주 <b>유효 ${wk.sets}/${PULL_WEEK_MIN_SETS_}세트 · ${wk.days}일</b>${lastTxt ? `<div class="dim" style="font-size:12px;">지난번 ${lastTxt}</div>` : ''}</div>
+      <button type="button" class="no-print" onclick="auxSheet_()" style="min-height:44px; padding:0 14px; border:0; border-radius:12px; background:var(--c-good); color:#fff; font-weight:700; font-size:13px; white-space:nowrap; cursor:pointer;">＋ 오늘 기록</button>
+    </div>
+    ${uxFold_('auxMore', '기록 보기 · 진행 코치', inner)}
   </section>`;
 }
 
@@ -3663,13 +3474,19 @@ function goalTrackerHtml_(compact){
       </div>
       <div class="hg-detail">${showSig ? '점검 기간이라 신호등을 함께 보여드려요. 활동 지표(근력·유산소·단백질 등)는 채팅의 "월 점검해줘" 레포트에서 봅니다.' : '신호등은 점검일(매월 20일~22일)에만 표시돼요. 평소엔 숫자와 다음 점검일만 보여드립니다.'} 월 점검 때는 칼로리 목표·운동 가산 계수 0.6·단백질·유산소·점수 기준 전체도 데이터로 다시 확인해 보완해요.</div>
     </div>
-    <div class="hero-goal-item">${goalForecastHtml_()}${goalEnergyHtml_()}</div>
+    ${uxFold_('goalMore', '도달 예상 · 정체 점검 · 소비 칼로리', goalForecastHtml_()+goalEnergyHtml_())}
   </div>`;
+}
+/* 2026-12-27-i: '추천 가이드' 카드 대신 이번 주 먹는 목표 한 줄 */
+function weekGoalLineHtml_(){
+  const k = kcalWeekTarget_(), p = proteinRuleFor_(todayISO());
+  return `<div style="margin-top:12px; font-size:13px; line-height:1.6;">이번 주 목표 · 칼로리 평균 <b>${k.mid.toLocaleString()}</b>(${k.low.toLocaleString()}~${k.high.toLocaleString()}${k.add>0?`, 운동 가산 ${k.add} 포함`:''}) · 단백질 <b>${p.targetLow}~${p.targetHigh}g</b></div>`;
 }
 function renderGoalTrackerCard_(){
   return `<section class="card">
     <div class="section-label good">${secNum('03')}목표 현황 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 골격근 33kg 복구 + 체지방률 16~17%</span></div>
     ${goalTrackerHtml_()}
+    ${weekGoalLineHtml_()}
   </section>`;
 }
 
@@ -4185,7 +4002,7 @@ function computeDashboardInsightsV2_(ib, meals, workouts){
 
 // 2026-11-09-k: 운동 스마트 인사이트 개편 — 기준 주간을 월~일(주간 점수와 동일)로, 유산소 주 3회 기준, 턱걸이·매달리기 반영,
 // 친업을 등·이두 회복 판정에 포함, 남은 일수로 달성 가능 여부 판단, 점수 영향 큰 순으로 최대 4개(score 정렬).
-function computeWorkoutInsightsV2_(workouts){
+function computeWorkoutInsightsV2_(workouts, onlyTags){
   workouts = workouts || [];
   const aux = auxDaily_();
   if(!workouts.length && !aux.length) return [];
@@ -4251,11 +4068,8 @@ function computeWorkoutInsightsV2_(workouts){
     if(bad) bits.push(`정상 반복 5회 미만 또는 RIR 5+인 세트 ${bad}개는 유효 세트가 아니에요.`);
     if(!miss && !bad && pw.sets<PULL_WEEK_MIN_SETS_) bits.push('세트가 끝나면 RIR(남은 여유 횟수)을 같이 기록하세요.');
     if(dow<=1 && (lw.sets || lw.days)) bits.push(`지난주 턱걸이만 유효 ${lw.sets}세트(${lw.days}일), 홈트 전체 ${L.homeTier ? '+'+L.homeTier+'회 인정' : '미달'}.`);
-    const dL = pullEvalDLeft_(), ev = pullEvalGet_();
-    let evNote = '';
-    if(!ev.ack && dL<=3) evNote = dL>0 ? ` 2주 평가 D-${dL}.` : ' 2주 평가 시점이에요 — 턱걸이 카드 "진행 코치"를 확인하세요.';
-    add(miss ? 95 : (evNote ? 85 : (S.homeTier ? 40 : 78)), miss ? 'warn' : (S.homeTier ? 'good' : 'neutral'), 'target',
-      `턱걸이 이번 주 유효 세트 ${pw.sets}/${PULL_WEEK_MIN_SETS_} · 수행 ${pw.days}/${PULL_WEEK_MIN_DAYS_}일`, bits.join(' ') + evNote, '턱걸이');
+    add(miss ? 95 : (S.homeTier ? 40 : 78), miss ? 'warn' : (S.homeTier ? 'good' : 'neutral'), 'target',
+      `턱걸이 이번 주 유효 세트 ${pw.sets}/${PULL_WEEK_MIN_SETS_} · 수행 ${pw.days}/${PULL_WEEK_MIN_DAYS_}일`, bits.join(' '), '턱걸이');
   }
 
   // 3) 회복·다음 세션 — 헬스 등·이두 + 친업(강한 날: RIR 0~1 유효 세트) 포함
@@ -4338,6 +4152,7 @@ function computeWorkoutInsightsV2_(workouts){
 
   // 2026-12-27: "다음 추천" 종목 목록은 점수 순위에 밀려도 항상 보여준다(4개 밖이면 5번째로).
   const sorted = out.sort((a,b) => b.score - a.score), top = sorted.slice(0,4);
+  if(onlyTags) return onlyTags.map(t => sorted.find(x => x.tag===t)).filter(Boolean);
   const next = sorted.slice(4).find(x => x.tag==='다음 세션');
   if(next) top.push(next);
   return top;
@@ -5176,19 +4991,6 @@ function auxWeekSummaryText_(dates){
   if(hang) parts.push(`매달리기 ${hang}초`);
   return parts.join(' · ');
 }
-function flexStripHtml_(workouts){
-  const thisMonday = isoWeekKey(todayISO());
-  const lastMonday = (() => { const d = new Date(thisMonday+'T12:00:00'); d.setDate(d.getDate()-7); return toLocalISO(d); })();
-  const line = (label, monday) => {
-    const dates = getWeekDates(monday);
-    const st = flexWeekStats_(workouts, dates);
-    const aux = auxWeekSummaryText_(dates);
-    // 2026-11-22-d: 부위 나열("하체·등") 대신 근력 횟수의 구성(헬스·PT 몇 회 + 홈트 몇 회)을 보여준다 —
-    // 부위는 아래 "부위별 회복 상태" 섹션에서 이미 보여주고 있어 여기선 중복이자 혼란(둘 다 15점 동일 취급으로 보임)이었다.
-    return `<div class="plan-advisory-item"><b>${label}</b> · 근력 ${st.strength}/${FLEX_STRENGTH_TARGET_}회 (헬스·PT ${st.gymDays} + 홈트 ${st.homeTier}) · 인정 유산소 ${st.cardioQ}/${FLEX_CARDIO_TARGET_}회${st.cardioU>0?` · 미인정 ${st.cardioU}회`:''}${aux ? ` · 보조 ${aux}` : ''}</div>`;
-  };
-  return `<div class="plan-advisory">${line('이번주', thisMonday)}${line('지난주', lastMonday)}</div>`;
-}
 function getWeeklyPlan(workouts, mondayDate){
   if(FLEX_WEEK_V2_) return {}; // 2026-10-22: 요일별 계획 폐지(근력 주 2회 요일 자유) — 계획이 없으니 ❌ 미이행 표시도 생기지 않는다
   const dates = getWeekDates(mondayDate);
@@ -5264,6 +5066,10 @@ function getWeekDates(mondayDate){
   return Array.from({length:7},(_,i)=>{ const d=new Date(mondayDate+'T00:00:00'); d.setDate(d.getDate()+i); return toLocalISO(d); });
 }
 
+function lastWeekSummary_(workouts, monday){
+  const st = flexWeekStats_(workouts, getWeekDates(monday));
+  return `근력 ${st.strength}/${FLEX_STRENGTH_TARGET_} · 유산소 ${st.cardioQ}/${FLEX_CARDIO_TARGET_}`;
+}
 function renderWeeklyPlanSection(workouts){
   const thisMonday = isoWeekKey(todayISO());
   const lastMonday = (()=>{ const d=new Date(thisMonday+'T00:00:00'); d.setDate(d.getDate()-7); return toLocalISO(d); })();
@@ -5361,23 +5167,7 @@ function renderWeeklyPlanSection(workouts){
   return `
     <section class="card">
       <div class="section-label good">${secNum('W3b')}${FLEX_WEEK_V2_ ? '주간 근력/유산소 실적' : '주간 근력/유산소 계획 &amp; 실적'}</div>
-      ${FLEX_WEEK_V2_ ? flexStripHtml_(workouts) : ''}
-      ${(() => {
-        const advisories = (INSIGHT_ENGINE_V2 ? computeDashboardInsightsV2_(sortedInbody(), state.meals, statWorkouts_()) : computeSmartAlerts(sortedInbody(), state.meals, statWorkouts_())).filter(a=>a.tone==='warn').slice(0,2);
-        if(!advisories.length) return '';
-        return `<div class="plan-advisory">
-          <div class="plan-advisory-head">⚖️ 이번주 참고사항 (체성분·식단 기반)</div>
-          ${advisories.map(a => `<div class="plan-advisory-item"><b>${a.title}</b> — ${a.detail}</div>`).join('')}
-        </div>`;
-      })()}
-      ${FLEX_WEEK_V2_ ? `<div class="plan-legend">
-        <span><span class="legend-dot" style="background:var(--c-coral)"></span>헬스·PT 근력</span>
-        <span><span class="legend-dot" style="background:var(--c-coral-soft); border:1.5px dashed var(--c-coral-line);"></span>홈트(맨몸·밴드 등)</span>
-        <span><span class="legend-dot" style="background:var(--c-neutral)"></span>인정 유산소(30분↑ 또는 3km↑)</span>
-        <span><span class="legend-dot" style="background:var(--c-accent)"></span>둘다</span>
-        <span><span class="legend-dot" style="background:var(--text-faint)"></span>휴식</span>
-        <span>유산소 (미인정) = 30분·3km 미만, 운동시간·거리 칸 비어 있음, 또는 걷기 속도 미달(11/16부터, 인클라인 제외)</span>
-      </div>` : `<div class="plan-legend">
+      ${FLEX_WEEK_V2_ ? '' : `<div class="plan-legend">
         <span><span class="legend-dot" style="background:var(--c-good)"></span>근력(계획칸) / 계획대로 실행 ✓</span>
         <span><span class="legend-dot" style="background:var(--c-neutral)"></span>유산소(계획칸) / 계획대로 실행 ✓</span>
         <span><span class="legend-dot" style="background:var(--c-accent)"></span>둘다(계획칸)</span>
@@ -5385,9 +5175,16 @@ function renderWeeklyPlanSection(workouts){
         <span><span class="legend-dot" style="background:var(--c-bonus)"></span>계획에 없던 자발적 실행 🔥</span>
         <span><span class="legend-dot" style="background:#FF5C72"></span>계획일 미이행 ❌ (지난 날짜만 판정)</span>
       </div>`}
-      ${weekBlock(lastMonday, '지난주', !FLEX_WEEK_V2_)}
-      ${weekBlock(thisMonday, '이번주', !FLEX_WEEK_V2_)}
-      ${FLEX_WEEK_V2_ ? `<div class="note-box">유산소는 <b>30분 이상 또는 3km 이상</b>인 기록만 세고(11/16부터 걷기·산책·평지 러닝머신은 <b>평균 4.0km/h 이상 또는 분당 100보 이상</b>도 필요, 인클라인·골프는 제외), 기준에 못 미친 유산소는 <b>(미인정)</b>과 사유를 따로 표시해요. 인정 유산소 합계(분)는 참고 숫자이고 점수에는 쓰지 않아요. 홈트 칸의 "n세트"는 그날 유효 세트 합(6세트=근력 +0.5회, 12세트=+1회, 턱걸이 포함)이고, 턱걸이·매달리기 세트별 정상 반복·RIR은 요일 칸을 눌렀을 때 상세에서 볼 수 있어요.</div>` : `<div class="note-box">지난주·이번주 모두 <b>실제 회복 데이터를 기준으로 매번 다시 계산되는 적응형 계획</b>과 실적을 함께 보여드려요 — 고정 로테이션이 아니라, 각 근력일 시점까지 가장 오래 방치된 부위 그룹을 그때그때 배정합니다. 계획과 다르게 운동했거나 건너뛰면 이후 계획이 자동으로 재조정돼요. 부위 배정은 운동 데이터, 위 참고사항은 체성분·식단 데이터 기준이에요. <b>각 요일 칸의 위쪽 연한색은 계획, 아래쪽 진한색은 실제 실적</b>이며, 계획에 없던 근력/유산소를 추가로 하신 날은 <b style="color:var(--c-bonus)">주황색 🔥</b>로 표시돼요. 요일 칸을 누르면 배정 근거와 상세 내역이 펼쳐집니다.</div>`}
+      ${FLEX_WEEK_V2_ ? uxFold_('lastWeek', '지난주 · ' + lastWeekSummary_(workouts, lastMonday), weekBlock(lastMonday, '지난주', false)) : weekBlock(lastMonday, '지난주', true)}
+      <div style="margin-top:12px;">${weekBlock(thisMonday, '이번주', !FLEX_WEEK_V2_)}</div>
+      ${FLEX_WEEK_V2_ ? uxFold_('countRule', '세는 기준', `<div class="plan-legend">
+        <span><span class="legend-dot" style="background:var(--c-coral)"></span>헬스·PT 근력</span>
+        <span><span class="legend-dot" style="background:var(--c-coral-soft); border:1.5px dashed var(--c-coral-line);"></span>홈트(맨몸·밴드 등)</span>
+        <span><span class="legend-dot" style="background:var(--c-neutral)"></span>인정 유산소(30분↑ 또는 3km↑)</span>
+        <span><span class="legend-dot" style="background:var(--c-accent)"></span>둘다</span>
+        <span><span class="legend-dot" style="background:var(--text-faint)"></span>휴식</span>
+        <span>유산소 (미인정) = 30분·3km 미만, 운동시간·거리 칸 비어 있음, 또는 걷기 속도 미달(11/16부터, 인클라인 제외)</span>
+      </div><div class="note-box">유산소는 <b>30분 이상 또는 3km 이상</b>인 기록만 세고(11/16부터 걷기·산책·평지 러닝머신은 <b>평균 4.0km/h 이상 또는 분당 100보 이상</b>도 필요, 인클라인·골프는 제외), 기준에 못 미친 유산소는 <b>(미인정)</b>과 사유를 따로 표시해요. 인정 유산소 합계(분)는 참고 숫자이고 점수에는 쓰지 않아요. 홈트 칸의 "n세트"는 그날 유효 세트 합(6세트=근력 +0.5회, 12세트=+1회, 턱걸이 포함)이고, 턱걸이·매달리기 세트별 정상 반복·RIR은 요일 칸을 눌렀을 때 상세에서 볼 수 있어요.</div>`) : `<div class="note-box">지난주·이번주 모두 <b>실제 회복 데이터를 기준으로 매번 다시 계산되는 적응형 계획</b>과 실적을 함께 보여드려요 — 고정 로테이션이 아니라, 각 근력일 시점까지 가장 오래 방치된 부위 그룹을 그때그때 배정합니다. 계획과 다르게 운동했거나 건너뛰면 이후 계획이 자동으로 재조정돼요. 부위 배정은 운동 데이터, 위 참고사항은 체성분·식단 데이터 기준이에요. <b>각 요일 칸의 위쪽 연한색은 계획, 아래쪽 진한색은 실제 실적</b>이며, 계획에 없던 근력/유산소를 추가로 하신 날은 <b style="color:var(--c-bonus)">주황색 🔥</b>로 표시돼요. 요일 칸을 누르면 배정 근거와 상세 내역이 펼쳐집니다.</div>`}
     </section>
   `;
 }
@@ -5421,8 +5218,7 @@ function renderWorkoutTab(){
   const workouts = statWorkouts_(); // 2026-10-23: 보조운동 제외
   if(workouts.length===0) return `<div class="empty-state">아직 운동 기록이 없습니다.<br><button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="openModal('workout')">+ 운동 기록 추가</button></div>` + renderPullupCard_();
 
-  const kpis = computeWorkoutKPICards(workouts);
-  const insights = INSIGHT_ENGINE_V2 ? computeWorkoutInsightsV2_(workouts) : computeWorkoutInsights(workouts);
+  const nextCards = computeWorkoutInsightsV2_(workouts, ['다음 세션','회복']); // 2026-12-27-i: 다음 추천·48시간 경고만
   const recovery = computeBodyPartRecovery(workouts);
   // 2026-10-16 추가(복귀 모드): 마지막 근력 기록이 10일 이상 전이면(질병·여행·휴식 뒤) 방치 부위가 한꺼번에 "우선 추천"되지 않도록
   // 방치 부위 강제 포함을 잠시 끄고, 첫 세션은 평소의 60~70% 볼륨으로 안내한다(근력 기록이 다시 생기면 자동 해제).
@@ -5468,6 +5264,13 @@ function renderWorkoutTab(){
   return `
     ${renderWeeklyPlanSection(workouts)}
 
+    ${nextCards.length ? `<section class="card"><div class="alert-list">
+      ${nextCards.map(a => `<div class="alert-item ${a.tone==='warn'?'tone-warn-item':a.tone==='good'?'tone-good-item':''}">
+        <div class="alert-icon tone-${a.tone}">${a.tone==='warn'?ICONS.up:a.tone==='good'?ICONS.down:ICONS.target}</div>
+        <div class="alert-body"><div class="alert-title tone-${a.tone}">${a.title}</div><div class="alert-detail">${a.detail}</div></div>
+      </div>`).join('')}
+    </div></section>` : ''}
+
     <section class="card">
       <div class="section-label">${secNum('W3')}부위별 회복 상태 &amp; 볼륨 비중</div>
       ${(() => {
@@ -5495,52 +5298,10 @@ function renderWorkoutTab(){
       })()}
     </section>
 
-    <section class="card">
-      <div class="section-label good">${secNum('W2')}스마트 인사이트 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 운동 데이터 기반 자동 분석</span></div>
-      <div class="alert-list">
-        ${insights.map(a => `
-          <div class="alert-item ${a.tone==='warn'?'tone-warn-item':a.tone==='good'?'tone-good-item':''}">
-            <div class="alert-icon tone-${a.tone}">${a.tone==='warn'?ICONS.up:a.tone==='good'?ICONS.down:ICONS.target}</div>
-            <div class="alert-body">
-              <div class="alert-title tone-${a.tone}">${a.title}${a.tag ? ` <span style="font-size:12px; font-weight:700; padding:1px 6px; border-radius:8px; background:var(--panel-alt); color:var(--text-dim); white-space:nowrap;">${a.tag}</span>` : ''}</div>
-              <div class="alert-detail">${a.detail}</div>
-            </div>
-          </div>`).join('')}
-      </div>
-    </section>
-
     ${renderPullupCard_()}
 
-    <section>
-      <div class="section-label">${secNum('W1')}운동 요약 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">${state.lastUpdated ? '· 최종 갱신 '+fmtDateTime(state.lastUpdated) : ''}</span></div>
-      ${(() => {
-        // 2026-10-30-b: KPI 카드 8칸 → 한 줄 목록. 주 단위 빨간(경고) 색은 쓰지 않는다.
-        const byL_ = lb => kpis.find(k => k.label===lb) || {value:'—', sub:''};
-        const kDays = byL_('최근 7일 운동일수'), kVol = byL_('최근 7일 총 볼륨'), kCov = byL_('부위 커버리지');
-        const kHr = byL_('인클라인 트레드밀 심박존 준수'), kChg = byL_('주간 볼륨 변화율');
-        const prs_ = kpis.filter(k => /PR$/.test(k.label) && k.value!=='—');
-        const md_ = sub => { const m_ = String(sub||'').match(/\d{4}-(\d{2})-(\d{2})/); return m_ ? `${+m_[1]}/${+m_[2]}` : ''; };
-        const li_ = (l, v, sub, title) => `<div class="sl-li"${title?` title="${esc(title)}"`:''}><span class="l">${l}</span><span class="v">${v}${sub?`<span class="s">${sub}</span>`:''}</span></div>`;
-        return `<div class="card sl-list">
-          ${li_('최근 7일 운동일수', kDays.value, '')}
-          ${(() => {
-            // 2026-11-09: 볼륨 기록이 없는 세션(PT 등)이 있어도 요약이 비지 않도록 — 볼륨과 무관한 지표(운동 칼로리)를 먼저 보여주고, 볼륨은 있을 때만 값, 없으면 이유를 적는다
-            const w7_ = workouts.filter(w => daysAgoList(7).includes(w.date));
-            const kc_ = w7_.reduce((sum,w) => sum + (Number(w.calories)||0), 0);
-            const noVol_ = w7_.filter(w => !(parseVolume(w.volume) > 0)).length;
-            const volRow_ = kVol.value !== '0kg'
-              ? li_('최근 7일 총 볼륨', kVol.value, (kChg.value!=='—' ? `${esc(kChg.sub)} (${kChg.value})` : esc(kVol.sub)) + (noVol_ ? ` · 볼륨 미입력 ${noVol_}건 제외` : ''))
-              : li_('최근 7일 총 볼륨', '기록 없음', noVol_ ? `볼륨 미입력 세션 ${noVol_}건` : '');
-            return li_('최근 7일 운동 칼로리', kc_ > 0 ? `${kc_.toLocaleString()}kcal` : '—', '') + volRow_;
-          })()}
-          ${li_('부위 커버리지 · 심박존 준수', `${kCov.value} · ${kHr.value}`, '', kHr.sub)}
-          ${prs_.map(k => li_(k.label, `${k.value} <span style="font-size:12px; color:var(--text-faint); font-weight:400;">${md_(k.sub)}${/🔥/.test(k.sub)?' 🔥':''}</span>`, '')).join('')}
-        </div>`;
-      })()}
-    </section>
-
     <section class="card">
-      <div class="section-label good">${secNum('W4b')}NEAT / 걸음수</div>
+      <div class="section-label good">${secNum('W4b')}걸음수</div>
       ${(() => {
         const steps = [...state.steps].sort((a,b)=>b.date.localeCompare(a.date));
         // 2026-09-19 추가(20선 4번): 이전까지 steps는 클라우드 pull로만 채워지는 읽기 전용
@@ -5571,46 +5332,19 @@ function renderWorkoutTab(){
         const outlierDates_ = computeStepOutliers_(ascSteps_); // 2026-11-23: 직전 14일 중앙값의 50% 이하(표시만, 평균·점수 계산에는 그대로 포함)
         const chartData = ascSteps_.map(s=>({date:s.date, steps:s.steps, _today: s.date===today, _outlier: s.date!==today && outlierDates_.has(s.date)}));
 
-        let neatInsight = null;
-        if(avgNeat!==null && avgNeatPrior!==null){
-          const diffPct = ((avgNeat-avgNeatPrior)/avgNeatPrior)*100;
-          if(diffPct >= 15) neatInsight = {tone:'good', text:`최근 7일 평균 NEAT ${stepsFmt_(avgNeat)}보로, 이전 7일(${stepsFmt_(avgNeatPrior)}보) 대비 ${fmt(diffPct,0)}% 늘었어요. 일상활동량이 증가 추세예요.`};
-          else if(diffPct <= -15) neatInsight = {tone:'warn', text:`최근 7일 평균 NEAT ${stepsFmt_(avgNeat)}보로, 이전 7일(${stepsFmt_(avgNeatPrior)}보) 대비 ${fmt(Math.abs(diffPct),0)}% 줄었어요. 일상활동량 감소가 체지방 정체에 영향을 줬을 수 있어요.`};
-          else neatInsight = {tone:'neutral', text:`최근 7일 평균 NEAT ${stepsFmt_(avgNeat)}보로 이전 7일(${stepsFmt_(avgNeatPrior)}보)과 큰 변동 없이 유지되고 있어요.`};
-        }
-
+        const num_ = (l, v) => `<span class="dim">${l} <b style="font-size:20px; color:var(--text); font-family:var(--font-mono);">${v}</b></span>`;
         return `
-          ${stepsInputRow}
-          <div class="insight-grid" style="margin-bottom:16px;">
-            <div class="card insight tone-neutral">
-              <div class="ic-label"><span class="ic-icon">${ICONS.award}</span>최근 7일 평균 총 걸음</div>
-              <div class="ic-value">${stepsFmt_(avgTotal)}</div>
-              <div class="ic-sub">인클라인 트레드밀 포함 · 오늘 제외</div>
-            </div>
-            <div class="card insight tone-neutral">
-              <div class="ic-label"><span class="ic-icon">${ICONS.target}</span>최근 7일 평균 NEAT</div>
-              <div class="ic-value">${stepsFmt_(avgNeat)}</div>
-              <div class="ic-sub">트레드밀 걸음 제외한 순수 일상활동 · 오늘 제외</div>
-            </div>
-            <div class="card insight tone-neutral">
-              <div class="ic-label"><span class="ic-icon">${ICONS.target}</span>오늘(집계 중)</div>
-              <div class="ic-value">${todayRec ? stepsFmt_(todayRec.total) : '—'}</div>
-              <div class="ic-sub">${todayRec ? '하루가 끝나기 전 값이라 평균엔 안 넣어요' : '아직 오늘 동기화된 기록이 없어요'}</div>
-            </div>
-          </div>
-          ${(avgTotal!=null && treadSum7_===0) ? `<div class="note-box" style="margin-bottom:16px;">최근 7일에는 트레드밀(러닝머신) 걸음 기록이 없어서 "총 걸음"과 "NEAT"가 같게 나와요 — 차감이 안 된 게 아니라 뺄 트레드밀 걸음이 없는 정상 상태예요. 인클라인·평지 트레드밀 세션이 생기면 그만큼 자동으로 빠져요.</div>` : ''}
-          ${(neatInsight && !INSIGHT_ENGINE_V2) ? `<div class="alert-item ${neatInsight.tone==='warn'?'tone-warn-item':neatInsight.tone==='good'?'tone-good-item':''}" style="margin-bottom:16px;">
-            <div class="alert-icon tone-${neatInsight.tone}">${neatInsight.tone==='warn'?ICONS.up:neatInsight.tone==='good'?ICONS.down:ICONS.target}</div>
-            <div class="alert-body"><div class="alert-title tone-${neatInsight.tone}">NEAT 추세</div><div class="alert-detail">${neatInsight.text}</div></div>
-          </div>` : ''}
+          <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:13px; margin-bottom:10px;">${num_('7일 평균', stepsFmt_(avgTotal))}${num_('오늘(집계 중)', todayRec ? stepsFmt_(todayRec.total) : '—')}</div>
           ${chartCard('일별 총 걸음수', chartData, 'steps', '보', '--c-neutral', null, null, {intFmt:true})}
-          ${expandToggleRow('stepsTable', breakdowns.length, '일별 상세 기록 보기')}
-          ${state.expandedTables['stepsTable'] ? `
+          <div style="margin-top:10px;">${uxFold_('stepsMore', '일별 기록(거리·칼로리) · 직접 입력', `
+          ${stepsInputRow}
+          <div class="dim" style="font-size:12.5px; margin-bottom:8px;">최근 7일 평균 NEAT(트레드밀 걸음 뺀 값) <b>${stepsFmt_(avgNeat)}</b>보</div>
+          ${(avgTotal!=null && treadSum7_===0) ? `<div class="note-box" style="margin-bottom:16px;">최근 7일에는 트레드밀(러닝머신) 걸음 기록이 없어서 "총 걸음"과 "NEAT"가 같게 나와요 — 차감이 안 된 게 아니라 뺄 트레드밀 걸음이 없는 정상 상태예요. 인클라인·평지 트레드밀 세션이 생기면 그만큼 자동으로 빠져요.</div>` : ''}
           <div style="overflow-x:auto; margin-top:10px;">
             <table class="data-table">
               <thead><tr><th style="text-align:left">날짜</th><th>총 걸음</th><th>트레드밀</th><th>NEAT</th><th>거리</th><th>칼로리</th><th></th></tr></thead>
               <tbody>
-                ${breakdowns.map(b => `<tr>
+                ${previewRows('stepsTable', breakdowns).map(b => `<tr>
                   <td style="text-align:left">${b.date}${b.date===today?' <span class="badge" style="font-size:12px;">집계 중</span>':''}${isStepsPartial_({date:b.date, steps:b.total})?' <span class="badge" style="font-size:12px; background:var(--c-outlier-soft); color:var(--c-outlier);">집계 중단</span>':(outlierDates_.has(b.date)?' <span class="badge" style="font-size:12px; background:var(--c-outlier-soft); color:var(--c-outlier);">이상치</span>':'')}</td>
                   <td>${b.total.toLocaleString()}</td>
                   <td class="${b.treadmillSteps>0?'warn-text':''}">${b.treadmillSteps>0?'-'+b.treadmillSteps.toLocaleString():'—'}</td>
@@ -5621,41 +5355,15 @@ function renderWorkoutTab(){
                 </tr>`).join('')}
               </tbody>
             </table>
-          </div>` : ''}
-          <div class="note-box" style="margin-top:12px;">그날 인클라인 트레드밀 운동을 하셨으면, 그 세션의 걸음수를 총 걸음수에서 빼서 "NEAT"(순수 일상활동)로 따로 계산해요 — 총 걸음수엔 이미 트레드밀 걸음이 포함돼 있어서 중복 집계를 막기 위함이에요. 오늘(집계 중) 값은 평균·그래프 현재값에는 넣지 않고, 이상치(◇) 표시는 직전 ${STEP_OUTLIER_WINDOW_DAYS_}일 중앙값의 ${Math.round(STEP_OUTLIER_RATIO_*100)}% 이하로 낮은 날을 보여주는 용도일 뿐 평균·점수 계산에는 그대로 포함돼요. 거리·칼로리의 ≈ 값은 워치가 하루 값을 주지 않는 날을, 예전에 기록된 내 걸음당 거리·칼로리로 추정한 것이에요.</div>
+          </div>
+          ${listToggleRow('stepsTable', breakdowns.length)}
+          <div class="note-box" style="margin-top:12px;">그날 인클라인 트레드밀 운동을 하셨으면, 그 세션의 걸음수를 총 걸음수에서 빼서 "NEAT"(순수 일상활동)로 따로 계산해요 — 총 걸음수엔 이미 트레드밀 걸음이 포함돼 있어서 중복 집계를 막기 위함이에요. 오늘(집계 중) 값은 평균·그래프 현재값에는 넣지 않고, 이상치(◇) 표시는 직전 ${STEP_OUTLIER_WINDOW_DAYS_}일 중앙값의 ${Math.round(STEP_OUTLIER_RATIO_*100)}% 이하로 낮은 날을 보여주는 용도일 뿐 평균·점수 계산에는 그대로 포함돼요. 거리·칼로리의 ≈ 값은 워치가 하루 값을 주지 않는 날을, 예전에 기록된 내 걸음당 거리·칼로리로 추정한 것이에요.</div>`)}</div>
         `;
       })()}
     </section>
 
     <section class="card">
-      <div class="section-label good">${secNum('W4c')}인클라인 트레드밀 이력 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 목표 심박존 ${CARDIO_HR_TARGET.min}-${CARDIO_HR_TARGET.max}bpm</span></div>
-      ${(() => {
-        const hist = computeInclineHistory(workouts);
-        if(hist.length===0) return `<div class="empty-state" style="padding:30px 10px;">인클라인 트레드밀 기록이 없습니다.</div>`;
-        const shown = previewRows('inclineHistory', hist); // 2026-10-02-c: 15건 → 최근 5건, 버튼은 표 아래
-        return `<div style="overflow-x:auto; margin-top:10px;">
-          <table class="data-table">
-            <thead><tr><th style="text-align:left">날짜</th><th>거리</th><th>시간</th><th>칼로리</th><th>평균심박</th><th>유산소 인정</th><th style="text-align:left">검토</th></tr></thead>
-            <tbody>
-              ${shown.map(r => `<tr>
-                <td style="text-align:left">${r.date}</td>
-                <td>${r.distanceKm?fmt(r.distanceKm,2)+'km':'—'}</td>
-                <td>${r.durationMin?fmt(r.durationMin,0)+'분':'—'}</td>
-                <td>${r.calories?r.calories+'kcal':'—'}</td>
-                <td class="${r.tone==='good'?'good-text':r.tone==='warn'?'warn-text':''}">${r.avgHR?r.avgHR+'bpm':'—'}</td>
-                <td class="${r.creditValid===true?'good-text':r.creditValid===false?'warn-text':''}" style="font-size:12px;">${r.creditValid===true?'인정':r.creditValid===false?'미인정':'판정불가'}</td>
-                <td style="text-align:left; color:var(--text-dim); font-family:var(--font-body); font-size:12px;">${r.verdict}</td>
-              </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-        ${listToggleRow('inclineHistory', hist.length)}`;
-      })()}
-    </section>
-
-    <section class="card">
-      <div class="section-label good">${secNum('W4d')}종목별 PR(추정 1RM) <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· Epley 공식(무게×(1+횟수/30)) 추정치</span></div>
-      ${(() => {
+      ${uxFold_('prMore', '종목별 최고 기록 (추정 1RM)', (() => {
         const prs = computeExercisePRs();
         if(!prs.length) return `<div class="empty-state" style="padding:20px 10px;">상세입력(세트·횟수·무게)으로 기록된 종목이 아직 없어요. "+ 운동 기록 추가"에서 종목을 추가해보세요.</div>`;
         const shown = previewRows('exercisePRs', prs); // 2026-10-02-c: 8 → 5
@@ -5677,9 +5385,8 @@ function renderWorkoutTab(){
         </div>
         ${listToggleRow('exercisePRs', prs.length, null, '개 종목')}
         <div class="note-box" style="margin-top:10px;">Epley 공식 기반 추정치라 실측 1RM과 다를 수 있어요. 새 PR을 달성하면(클라우드 동기화 시) 텔레그램으로도 알려드려요. 종목명은 공백 유무와 무관하게 자동으로 같은 종목으로 묶여요(예: "덤벨로우"="덤벨 로우"). "추이" 열은 최근 5회 세션의 추정 1RM이 서로 3% 이내에서만 오가면 "정체"로 표시해요(5회 미만이면 판정 보류).</div>`;
-      })()}
+      })(), computeExercisePRs().length+'개 종목')}
     </section>
-
 
     <section>
       <div class="section-label" style="display:flex; justify-content:space-between; align-items:center;">
@@ -5693,6 +5400,13 @@ function renderWorkoutTab(){
     </section>
   `;
 }
+/* 2026-12-27-i: 트레드밀 이력 카드 대신 유산소 기록 줄에 거리·시간·평균심박 (칸이 비면 메모에서 읽는다) */
+function cardioMeta_(w){
+  if(String(w.part||'').trim()!=='유산소') return '';
+  const text = `${w.name||''} ${w.note||''}`;
+  const km = Number(w.distanceKm) || parseKm(text), min = Number(w.durationMin) || parseDurationMin(text), hr = Number(w.avgHR) || parseHR(text);
+  return `${km>0?` · ${fmt(km,2)}km`:''}${min>0?` · ${fmt(min,0)}분`:''}${hr>0?` · ${Math.round(hr)}bpm`:''}`;
+}
 function workoutRow(w){
   const risky = isNeckRisky(`${w.name||''} ${w.part||''} ${w.note||''}`);
   const parts = inferPartsForEntry(w);
@@ -5700,11 +5414,15 @@ function workoutRow(w){
     <div class="day-date">${w.date.slice(5)}<span class="dow">${dowLabel(w.date)}</span></div>
     <div>
       <div style="font-size:13px; font-weight:600; color:var(--text);">${esc(w.name||'')} ${risky?'<span class="badge miss">목디스크 확인</span>':''}${w.specialCondition?`<span class="badge miss">${esc(WORKOUT_CONDITION_LABELS[w.specialCondition]||w.specialCondition)}</span>`:''}</div>
-      <div style="font-size:12px; color:var(--text-dim); margin-top:3px;">${parts.join(', ')||esc(w.part||'')}${parseVolume(w.volume)>0?` · ${parseVolume(w.volume).toLocaleString()}kg`:''}${w.calories?` · ${w.calories}kcal`:''}</div>
+      <div style="font-size:12px; color:var(--text-dim); margin-top:3px;">${parts.join(', ')||esc(w.part||'')}${parseVolume(w.volume)>0?` · ${parseVolume(w.volume).toLocaleString()}kg`:''}${cardioMeta_(w)}${w.calories?` · ${w.calories}kcal`:''}</div>
       ${w.note?`<div style="font-size:12px; color:var(--text-faint); margin-top:3px;">${esc(w.note)}</div>`:''}
       ${w.id ? `<div class="row-actions"><button class="mini-btn" onclick="editWorkoutById('${w.id}')">수정</button><button class="mini-btn danger" onclick="deleteWorkoutEntry('${w.id}')">삭제</button></div>` : ''}
     </div>
   </div>`;
+}
+/* 2026-12-27-i: 눌러야 펼쳐지는 줄. 펼친 상태는 앱을 켜 둔 동안만 기억(state.expandedTables) */
+function uxFold_(id, title, inner, right){
+  return `<details class="sl-more ux-fold" ${state.expandedTables[id]?'open':''} ontoggle="state.expandedTables['${id}']=this.open"><summary><span>${title}</span>${right?`<span class="dim" style="margin-left:auto; font-weight:500;">${right}</span>`:''}</summary><div>${inner}</div></details>`;
 }
 function renderChange_(){
   let seg = state.changeSeg || 'graph';
@@ -5712,7 +5430,7 @@ function renderChange_(){
   const segs = [['graph','그래프'],['goal','목표·점검']].concat(state.showMounjaro?[['mj','추적관리']]:[]);
   const head = `<div class="ux-seg no-print">${segs.map(([k,t])=>`<button type="button" aria-pressed="${seg===k}" onclick="setChangeSeg_('${k}')">${t}</button>`).join('')}</div>`;
   if(seg==='mj') return head + renderMounjaro();
-  if(seg==='goal') return head + renderGoal() + renderDashboard('check');
+  if(seg==='goal') return head + renderGoal();
   return head + renderDashboard('graph');
 }
 function renderDashboard(view){
@@ -5795,22 +5513,7 @@ function renderDashboard(view){
       })()}
     </section>` : ''}
 
-    </div></div>`}${view!=='check' ? '' : `
-    <section class="card">
-      <div class="section-label good">${secNum('00b')}스마트 인사이트 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· ${state.lastUpdated ? '최종 갱신 '+fmtDateTime(state.lastUpdated) : '데이터 기반 자동 감지'}</span></div>
-      <div class="alert-list">
-        ${(INSIGHT_ENGINE_V2 ? computeDashboardInsightsV2_(ib, state.meals, statWorkouts_()) : computeSmartAlerts(ib, state.meals, statWorkouts_())).map(a => `
-          <div class="alert-item ${a.tone==='warn'?'tone-warn-item':a.tone==='good'?'tone-good-item':''}">
-            <div class="alert-icon tone-${a.tone}">${ICONS[a.icon] || ICONS.target}</div>
-            <div class="alert-body">
-              <div class="alert-title tone-${a.tone}">${a.title}</div>
-              <div class="alert-detail">${a.detail}</div>
-            </div>
-          </div>`).join('')}
-      </div>
-    </section>
-
-    `}${view!=='graph' ? '' : `
+    </div></div>`}${view!=='graph' ? '' : `
     <section class="card">
       <div class="section-label good">${secNum('00c')}체성분 변화 · 이동평균 추세 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 진한 선 = 7일 평균, 연한 선 = 매일 값 (6/5 ~ 현재)</span></div>
       <p class="p-dim ex-statusline" style="margin-bottom:6px;">${esc(exclusionWindowText_())}</p>
@@ -5910,31 +5613,6 @@ function renderDashboard(view){
       })()}
     </section>
 
-
-    `}${view!=='check' ? '' : `
-    <section>
-      <div class="section-label">${secNum('01')}데이터 기반 인사이트 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">${state.lastUpdated ? '· 최종 갱신 '+fmtDateTime(state.lastUpdated) : ''}</span></div>
-      <div class="card sl-list">
-        ${insights.filter(ins => !/^(골격근 복구|체지방률 \(목표)/.test(String(ins.label))).map(ins => `<div class="sl-li"><span class="l">${ins.label}</span><span class="v">${ins.value}<span class="s">${ins.sub}</span></span></div>`).join('')}
-      </div>
-    </section>
-
-    <section>
-      <div class="section-label">${secNum('02b')}잘하고 있는 점 &amp; 아쉬운 점 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· ${state.lastUpdated ? '최종 갱신 '+fmtDateTime(state.lastUpdated) : '매일 데이터로 자동 갱신'}</span></div>
-      ${(() => {
-        const {strengths, improvements} = computeStrengthsAndImprovements(ib, statWorkouts_(), state.meals);
-        return `<div class="sw-grid">
-          <div class="sw-col">
-            <div class="sw-head good">👍 잘하고 있는 점</div>
-            ${strengths.length ? strengths.map(s=>`<div class="sw-item"><div class="sw-title">${s.title}</div><div class="sw-detail">${s.detail}</div></div>`).join('') : `<div class="sw-empty">아직 뚜렷한 강점 패턴이 감지되지 않았어요. 기록이 쌓이면 채워집니다.</div>`}
-          </div>
-          <div class="sw-col">
-            <div class="sw-head warn">⚠️ 아쉬운 점</div>
-            ${improvements.length ? improvements.map(s=>`<div class="sw-item"><div class="sw-title">${s.title}</div><div class="sw-detail">${s.detail}</div></div>`).join('') : `<div class="sw-empty">특별히 아쉬운 점이 감지되지 않았어요. 잘 진행되고 있어요.</div>`}
-          </div>
-        </div>`;
-      })()}
-    </section>
 
     `}${view!=='graph' ? '' : `
     <section>
@@ -6576,32 +6254,7 @@ function deltaSpan(delta, unit){
 function renderGoal(){
   const {last} = computeInsights();
   if(!last) return `<div class="empty-state">아직 기록이 없습니다.</div>`;
-  const muscleAssess = computeMuscleAssessment(sortedInbody()[0], lastWithMuscle(sortedInbody()));
-  const maRecent_ = movingAverage(sortedInbody(), 'fatPct', 7).slice(-7);
-  const maTrendDelta = maRecent_.length>=2 ? maRecent_[maRecent_.length-1].fatPctMA - maRecent_[0].fatPctMA : 0;
-  return `
-    ${renderGoalTrackerCard_()}
-
-
-    <section class="card">
-      <div class="section-label good">${secNum('05')}추천 가이드</div>
-      <div class="guide-list">
-        ${(() => {
-          // 2026-09-14 수정: "오늘"이 체중전용 기록이면 last.bmr이 null이라 NaN*1.5-550으로
-          // "NaNkcal"이 표시되던 버그 — bmr 실측값이 있는 가장 최근 기록(lastBC) 사용
-          const _kt = kcalWeekTarget_();
-          const midCal = _kt.mid;
-          const _pg = proteinRuleFor_(todayISO()), proteinMid = Math.round((_pg.targetLow+_pg.targetHigh)/2);
-          const proteinKcal = proteinMid*4;
-          const remainKcal = midCal - proteinKcal;
-          return `<div class="guide-item"><span class="guide-num">01</span><div class="guide-txt">칼로리는 하루가 아니라 <b>이번 주 평균 ${_kt.mid.toLocaleString()}kcal(${_kt.low.toLocaleString()}~${_kt.high.toLocaleString()})</b>로 보세요(기본 2,050 + 운동 가산 ${_kt.add}, 가산 규칙: 그 주 운동 합계가 2,300kcal를 넘으면 초과분의 60%를 하루 평균으로 나눠 더함 — 이번 주 운동 ${_kt.eat.toLocaleString()}kcal). 6/29~11/2 인바디 변화와 식단 평균으로 구한 유지 칼로리가 약 2,190kcal였고, 체지방을 주 0.14kg 줄이는 계획(하루 약 −150kcal)을 뺀 값이에요. 단백질 ${proteinMid}g(${proteinKcal}kcal)을 먼저 채우고 남은 약 ${remainKcal.toLocaleString()}kcal을 탄수·지방에 자유롭게 나누면 돼요(탄수 목표는 따로 없어요). 4주마다 실제 체지방 변화로 ±100kcal씩 다시 맞춰요.</div></div>`;
-        })()}
-        <div class="guide-item"><span class="guide-num">02</span><div class="guide-txt">tirzepatide DEXA 임상연구(SURMOUNT-1, Look et al. 2025, Diabetes Obes Metab)의 실측치로 계산하면 체중 -21.3% 대비 제지방량 -10.9%, 비율 0.51이에요. 지금 정희님의 골격근 비율은 ${muscleAssess.muscleLoss<=0 ? '0 (감소 없음)' : fmt(muscleAssess.ratio,2)}로 ${muscleAssess.tone==='good' ? '0.51보다 뚜렷이 낮아 근육을 잘 보존하고 있어요' : muscleAssess.tone==='neutral' ? '0.51 이내로 임상 기준 범위 안이에요' : '0.51을 넘어 저항운동 볼륨과 단백질 섭취를 점검할 필요가 있어요'}. 이 비율을 0.51 아래로 유지하는 게 목표예요.</div></div>
-        <div class="guide-item"><span class="guide-num">03</span><div class="guide-txt">체지방률의 일일 변화는 BIA 특성상 수분·글리코겐 상태에 따라 흔들릴 수 있습니다. 하루 단위 반등에 일희일비하지 말고 7일 이동평균으로 추세를 판단하세요. 현재 추세는 ${maTrendDelta<=0?'하락(개선) 중':'상승(정체) 중'}입니다.</div></div>
-        <div class="guide-item"><span class="guide-num">04</span><div class="guide-txt">단백질은 하루 <b>${proteinRuleFor_(todayISO()).targetLow}~${proteinRuleFor_(todayISO()).targetHigh}g</b>을 목표로 하세요(총 단백질 1.62g/kg 이상은 근육 증가가 더 늘지 않고 제지방 57kg×2.3g≈131g이지만, 2026-12-21부터 목표를 140~160g으로 올렸어요. 점수 체크 기준은 ${proteinRuleFor_(todayISO()).low}g 이상). 총 칼로리가 같다면 탄수화물·지방 비율 자체는 지방감량에 큰 영향이 없지만(Hall et al. 2015), 단백질을 이 범위로 올리면 포만감·근손실 방어·식이성 발열효과 측면에서 유리해요.</div></div>
-      </div>
-    </section>
-  `;
+  return renderGoalTrackerCard_();
 }
 /* 2026-08-23 추가: 목표 탭 "완전한 C안" — 바깥 링(MA7 진행률)·안쪽 링(MA14 진행률)을 함께 그려서
    "링은 다 찼는데 아직 미달성"처럼 서로 다른 기준이 섞여 모순으로 보이는 걸 구조적으로 방지.
