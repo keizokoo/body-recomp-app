@@ -662,7 +662,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-27-d (워치 유산소를 서버가 운동 기록에 자동 등록. 짝: Code.gs 2026-12-27a)';
+const APP_BUILD_VERSION = '2026-12-27-e (근력 A·B를 전신 루틴으로 교체. 짝: Code.gs 2026-12-27a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -2026,6 +2026,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-e','근력 A·B를 둘 다 전신(하체·등·가슴) 루틴으로 바꿨어요. 직전 근력에 벤치프레스가 있으면 B, 그 밖엔 A를 추천하고, 운동 탭 추천 아래에 종목·세트·중량이 보여요.'],
   ['2026-12-27-d','워치(헬스 커넥트)에 30분 이상 또는 3km 이상 유산소·골프가 들어오면 서버가 바로 운동 기록에 적고 텔레그램으로 한 줄 알려요(걷기·러닝머신은 시속 4.0km 또는 분당 100보 이상). 12/27 기록부터, 근력은 제외. 나중에 캡처를 올려도 같은 줄을 덮어써요(Code.gs 2026-12-27a와 짝).'],
   ['2026-12-27-c','걸음 표에서 11월부터 비어 있던 거리·칼로리를 걸음수로 추정해 ≈로 보여 드려요(기존 실측 값은 그대로).'],
   ['2026-12-27-b','앱 아이콘을 파란 바탕의 흰 아령으로 바꿨어요(머니트레일과 같은 모양새).'],
@@ -4261,14 +4262,13 @@ function computeWorkoutInsightsV2_(workouts){
     const bits = [`마지막 근력은 ${since===0?'오늘':since+'일 전'}(${lastS.slice(5)})이에요.`];
     if(since >= 10) bits.push('쉬는 기간이 길었어요. 평소 볼륨의 60~70%로 가볍게 시작하세요.');
     else if(since < 2) bits.push('같은 부위는 48시간 뒤부터 좋아요 — 오늘은 회복일이에요.');
-    if(nx.key==='A'){
-      const lowerDates = [...new Set(workouts.filter(w => inferPartsForEntry(w).includes('하체')).map(w => w.date))].sort();
-      const lowerGap = lowerDates.length ? insightDaysBetween_(lowerDates[lowerDates.length-1], today) : null;
-      if(lowerGap!==null && lowerGap >= 7) bits.push(`하체는 ${lowerGap}일 쉬었어요 — 하체를 우선하세요.`);
-      const yp = pullDays.filter(d => insightDaysBetween_(d.date, today) <= 1).pop();
-      if(yp) bits.push(hardPull(yp) ? `${yp.date.slice(5)} 친업이 강했어요(RIR 0~1) — 등·이두는 볼륨 70%로 시작하세요.` : `${yp.date.slice(5)} 친업은 보통 강도(RIR 2~3 이상)라 등·이두는 평소 볼륨으로 괜찮아요.`);
-    }
-    add(75, 'neutral', 'dumbbell', `다음 추천: ${nx.label}`, bits.join(' '), '다음 세션');
+    // 2026-12-27: A·B 모두 하체·등이 들어가므로 세션 구분 없이 적용
+    const lowerDates = [...new Set(workouts.filter(w => inferPartsForEntry(w).includes('하체')).map(w => w.date))].sort();
+    const lowerGap = lowerDates.length ? insightDaysBetween_(lowerDates[lowerDates.length-1], today) : null;
+    if(lowerGap!==null && lowerGap >= 7) bits.push(`하체는 ${lowerGap}일 쉬었어요 — 하체를 우선하세요.`);
+    const yp = pullDays.filter(d => insightDaysBetween_(d.date, today) <= 1).pop();
+    if(yp) bits.push(hardPull(yp) ? `${yp.date.slice(5)} 친업이 강했어요(RIR 0~1) — 등 종목은 볼륨 70%로 시작하세요.` : `${yp.date.slice(5)} 친업은 보통 강도(RIR 2~3 이상)라 등 종목은 평소 볼륨으로 괜찮아요.`);
+    add(75, 'neutral', 'dumbbell', `다음 추천: ${nx.label}`, bits.join(' ') + flexSessionListHtml_(nx.key), '다음 세션');
   }
 
   // 4) 데이터 품질 — 점수 누락 방지
@@ -4313,7 +4313,11 @@ function computeWorkoutInsightsV2_(workouts){
     }
   }
 
-  return out.sort((a,b) => b.score - a.score).slice(0,4);
+  // 2026-12-27: "다음 추천" 종목 목록은 점수 순위에 밀려도 항상 보여준다(4개 밖이면 5번째로).
+  const sorted = out.sort((a,b) => b.score - a.score), top = sorted.slice(0,4);
+  const next = sorted.slice(4).find(x => x.tag==='다음 세션');
+  if(next) top.push(next);
+  return top;
 }
 
 function computeSmartAlerts(ib, meals, workouts, opts){
@@ -5067,17 +5071,32 @@ const STRENGTH_GROUPS = [
   {label:'가슴·어깨·삼두', parts:['가슴','어깨','삼두']},
 ];
 
-/* 2026-10-22 운동 계획 변경(정희님 확정 2026-10-20): 근력은 주 2회·요일 자유(같은 부위는 48시간 이상 간격), 세션 A(하체+등·이두)와 B(상체)를 번갈아.
+/* 2026-10-22 운동 계획 변경(정희님 확정 2026-10-20): 근력은 주 2회·요일 자유(같은 부위는 48시간 이상 간격), 세션 A·B를 번갈아.
+   2026-12-27 확정: A·B 모두 전신(하체·등·가슴) — A는 벤치프레스, B는 머신 체스트 프레스가 구분점.
    유산소는 "인정 유산소"(part가 정확히 '유산소' AND 30분 이상 또는 3km 이상, 서버 주간 점수와 같은 기준 — 2026-11-07 개정)만 주 3회(최소 2회)로 센다.
    요일 슬롯·계획 미이행 ❌는 폐지. FLEX_WEEK_V2_=false로 바꾸면 예전 월·목·토 계획 방식으로 돌아간다(예전 코드는 그대로 보존). */
 const FLEX_WEEK_V2_ = true;
 const FLEX_STRENGTH_TARGET_ = 2;
 const FLEX_CARDIO_TARGET_ = 3;
 const FLEX_CARDIO_MIN_ = 2;
-const FLEX_SESSIONS_ = {
-  A: {label:'A 하체+등·이두', parts:['하체','등','이두']},
-  B: {label:'B 상체(가슴·어깨·삼두)', parts:['가슴','어깨','삼두']},
+const FLEX_SESSIONS_ = { // items: [종목, 세트×횟수, 중량(없으면 ''), 주의(선택)]
+  A: {label:'A 전신(하체·등·가슴)', parts:['하체','등','가슴'], items:[
+    ['바벨 벤치프레스','3×8~12','40kg','어깨 통증 없을 때만'],
+    ['레그프레스','3×10~15','75kg'],
+    ['랫 풀다운','3×8~12','35kg'],
+    ['시티드 레그컬','2×10~15',''],
+  ]},
+  B: {label:'B 전신(하체·등·가슴)', parts:['하체','등','가슴'], items:[
+    ['레그프레스','3×10~15','75kg'],
+    ['케이블 시티드 로우','3×8~12','42~45kg'],
+    ['머신 체스트 프레스','3×8~12','35kg'],
+    ['시티드 레그컬','2×10~15',''],
+  ]},
 };
+function flexSessionListHtml_(key){
+  return '<ul style="margin:8px 0 0; padding-left:18px; color:var(--text);">' + FLEX_SESSIONS_[key].items.map(([name, sets, kg, caution]) =>
+    `<li>${name} <span class="mono">${sets}${kg ? ' · '+kg : ''}</span>${caution ? ` <span class="warn-text">(${caution})</span>` : ''}</li>`).join('') + '</ul>';
+}
 function isQualifiedCardioEntry_(w){
   if(!w || w.part!=='유산소') return false; // 서버와 같게: part가 정확히 '유산소'인 구조화 기록만 인정
   const hr = w.avgHR!=null && w.avgHR!=='' ? Number(w.avgHR) : null;
@@ -5112,8 +5131,11 @@ function nextFlexSession_(workouts){
   const lastS = dates.length ? dates[dates.length-1] : null;
   const today = todayISO();
   const since = lastS ? Math.round((new Date(today+'T00:00:00') - new Date(lastS+'T00:00:00')) / 86400000) : null;
-  const lastParts = new Set(workouts.filter(w => w.date===lastS && isStrength(w)).flatMap(w => inferPartsForEntry(w)));
-  const key = lastS && lastParts.has('하체') ? 'B' : 'A'; // 직전이 하체 포함(A)이면 다음은 B, 그 외·기록 없음이면 A
+  // 2026-12-27: A·B가 둘 다 전신이라 부위로는 구분 불가 → 직전 근력일의 종목명으로 판단. 벤치프레스가 있었으면 B,
+  // 그 밖(머신 체스트 프레스·판단 불가·기록 없음)은 A. note는 "벤치프레스 없음" 같은 문구가 있어 읽지 않는다.
+  const lastNames = workouts.filter(w => w.date===lastS && isStrength(w))
+    .flatMap(w => [w.name, ...(w.exercises||[]).map(e => e && e.name)]).map(n => String(n||'').replace(/\s+/g,''));
+  const key = lastNames.some(n => n.includes('벤치프레스')) ? 'B' : 'A';
   const sess = FLEX_SESSIONS_[key];
   let text = `다음 추천 세션은 ${sess.label}이에요.`;
   if(since!==null && since < 2) text += ' 같은 부위는 48시간 뒤부터 좋아요 — 오늘은 회복일이에요.';
