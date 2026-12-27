@@ -662,7 +662,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-27-b (앱 아이콘을 아령 그림으로. 짝: Code.gs 2026-12-26a)';
+const APP_BUILD_VERSION = '2026-12-27-c (걸음 표의 빈 거리·칼로리를 걸음수로 추정해 ≈ 표시. 짝: Code.gs 2026-12-26a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1022,6 +1022,27 @@ function watchStaleLine_(){
   if(!last || !at || at - last <= 12*3600000) return '';
   const d = new Date(last), p2 = n => String(n).padStart(2,'0');
   return `<div class="p-dim warn-text" style="font-size:12px; margin-bottom:10px;">⌚ 워치 마지막 수신 ${d.getMonth()+1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}</div>`;
+}
+/* 2026-12-27-c: 거리·칼로리가 빈 날(2026-11-02부터 걸음수만 들어옴)은 걸음수로 추정해 '≈'로 표시만 한다(시트에 안 씀).
+   비율 = 거리·칼로리가 있는 최근 30일의 걸음당 값의 중앙값. 그런 날이 14일 미만이면 추정하지 않는다. */
+function stepRates_(steps){
+  const rate = key => {
+    const v = steps.filter(s => Number(s.steps)>0 && Number(s[key])>0)
+      .sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,30)
+      .map(s => Number(s[key])/Number(s.steps)).sort((a,b)=>a-b);
+    if(v.length<14) return null;
+    const m = Math.floor(v.length/2);
+    return v.length%2 ? v[m] : (v[m-1]+v[m])/2;
+  };
+  return {km: rate('km'), kcal: rate('kcal')};
+}
+function stepDistKcal_(rec, rates){
+  const one = (key, unit, digits) => {
+    if(rec[key]!=null && rec[key]!=='') return rec[key]+unit;
+    if(rates[key]==null || !(Number(rec.steps)>0)) return '—';
+    return `<span class="dim">≈${(Number(rec.steps)*rates[key]).toFixed(digits)}${unit}</span>`;
+  };
+  return {km: one('km','km',1), kcal: one('kcal','kcal',0)};
 }
 function computeStepBreakdown(stepRec, workouts){
   const dayWorkouts = workouts.filter(w => w.date === stepRec.date);
@@ -2005,6 +2026,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-c','걸음 표에서 11월부터 비어 있던 거리·칼로리를 걸음수로 추정해 ≈로 보여 드려요(기존 실측 값은 그대로).'],
   ['2026-12-27-b','앱 아이콘을 파란 바탕의 흰 아령으로 바꿨어요(머니트레일과 같은 모양새).'],
   ['2026-12-27-a','쉬운 화면 개편: 아래 메뉴 홈·변화·운동·기록(펼친 화면은 왼쪽), 설정·기록 추가는 위로, 홈 맨 위 "지금 할 것", 부위별 회복 몸 그림, 폰 뒤로 가기는 창만 닫기, Claude 분석 접기, 지난 1차·2차 목표 화면 삭제'],
   ['2026-12-26-a','식단·인바디만 올라오고 Claude 분석이 없으면 20분 뒤 서버가 시트 값으로 "[자동 요약]"을 적어요(경고 알림 대신, 저장에 실패할 때만 알림). 나중에 올린 Claude 분석은 그대로 덮어써요(Code.gs 2026-12-26a와 짝).'],
@@ -5484,6 +5506,7 @@ function renderWorkoutTab(){
         </div>`;
         if(steps.length===0) return stepsInputRow + `<div class="empty-state" style="padding:30px 10px;">걸음수 기록이 없습니다. 위에서 날짜와 걸음 수를 입력해 추가해보세요.</div>`;
         const breakdowns = steps.map(s => ({...s, ...computeStepBreakdown(s, workouts)}));
+        const rates = stepRates_(state.steps);
         const today = todayISO();
         const stepsFmt_ = v => v==null ? '—' : Math.round(v).toLocaleString('ko-KR'); // 2026-11-23: 걸음수는 소수점 없이 1,000단위 구분으로 표시(기존 fmt()는 소수 1자리 기본값이라 "3200.0보"처럼 보였음)
         // 2026-11-23: 오늘은 아직 집계 중인 값이라 평균·차트 "현재값"에서 빼고 별도 줄로 보여준다(식단 탭 7일 평균 등과 같은 방식)
@@ -5546,14 +5569,14 @@ function renderWorkoutTab(){
                   <td>${b.total.toLocaleString()}</td>
                   <td class="${b.treadmillSteps>0?'warn-text':''}">${b.treadmillSteps>0?'-'+b.treadmillSteps.toLocaleString():'—'}</td>
                   <td class="good-text">${b.neat.toLocaleString()}</td>
-                  <td>${b.km!=null?b.km+'km':'—'}</td>
-                  <td>${b.kcal!=null?b.kcal+'kcal':'—'}</td>
+                  <td>${stepDistKcal_(b, rates).km}</td>
+                  <td>${stepDistKcal_(b, rates).kcal}</td>
                   <td><button onclick="deleteStepEntry('${b.date}')" style="background:none; border:none; color:var(--text-faint); cursor:pointer; font-family:var(--font-body); font-size:12px;">삭제</button></td>
                 </tr>`).join('')}
               </tbody>
             </table>
           </div>` : ''}
-          <div class="note-box" style="margin-top:12px;">그날 인클라인 트레드밀 운동을 하셨으면, 그 세션의 걸음수를 총 걸음수에서 빼서 "NEAT"(순수 일상활동)로 따로 계산해요 — 총 걸음수엔 이미 트레드밀 걸음이 포함돼 있어서 중복 집계를 막기 위함이에요. 오늘(집계 중) 값은 평균·그래프 현재값에는 넣지 않고, 이상치(◇) 표시는 직전 ${STEP_OUTLIER_WINDOW_DAYS_}일 중앙값의 ${Math.round(STEP_OUTLIER_RATIO_*100)}% 이하로 낮은 날을 보여주는 용도일 뿐 평균·점수 계산에는 그대로 포함돼요.</div>
+          <div class="note-box" style="margin-top:12px;">그날 인클라인 트레드밀 운동을 하셨으면, 그 세션의 걸음수를 총 걸음수에서 빼서 "NEAT"(순수 일상활동)로 따로 계산해요 — 총 걸음수엔 이미 트레드밀 걸음이 포함돼 있어서 중복 집계를 막기 위함이에요. 오늘(집계 중) 값은 평균·그래프 현재값에는 넣지 않고, 이상치(◇) 표시는 직전 ${STEP_OUTLIER_WINDOW_DAYS_}일 중앙값의 ${Math.round(STEP_OUTLIER_RATIO_*100)}% 이하로 낮은 날을 보여주는 용도일 뿐 평균·점수 계산에는 그대로 포함돼요. 거리·칼로리의 ≈ 값은 워치가 하루 값을 주지 않는 날을, 예전에 기록된 내 걸음당 거리·칼로리로 추정한 것이에요.</div>
         `;
       })()}
     </section>
