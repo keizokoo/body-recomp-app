@@ -662,7 +662,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-27-f (보조 자극 반영: 미는 종목→삼두, 당기는 종목→이두. 짝: Code.gs 2026-12-27a)';
+const APP_BUILD_VERSION = '2026-12-27-g (홈 첫 줄에 근력·유산소를 함께 표시. 짝: Code.gs 2026-12-27a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -2046,6 +2046,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-g','홈 맨 위 첫 줄에 유산소를 근력과 함께 보여줘요. 누르면 이번 주 유산소 기록도 같이 떠요'],
   ['2026-12-27-f','부위별 회복에 보조 자극을 반영했어요. 벤치·체스트·인클라인 프레스·푸시업·딥스는 삼두, 랫 풀다운·로우·풀업·턱걸이는 이두로도 보고 "보조"라고 표시해요. 홈 첫 줄의 "N일 쉼"은 하체·등·가슴만 보여요. 점수·근력 횟수·볼륨은 그대로예요.'],
   ['2026-12-27-e','근력 A·B를 둘 다 전신(하체·등·가슴) 루틴으로 바꿨어요. 직전 근력에 벤치프레스가 있으면 B, 그 밖엔 A를 추천하고, 운동 탭 추천 아래에 종목·세트·중량이 보여요.'],
   ['2026-12-27-d','워치(헬스 커넥트)에 30분 이상 또는 3km 이상 유산소·골프가 들어오면 서버가 바로 운동 기록에 적고 텔레그램으로 한 줄 알려요(걷기·러닝머신은 시속 4.0km 또는 분당 100보 이상). 12/27 기록부터, 근력은 제외. 나중에 캡처를 올려도 같은 줄을 덮어써요(Code.gs 2026-12-27a와 짝).'],
@@ -5987,7 +5988,7 @@ function uxToday_(){
     const known = computeBodyPartRecovery(ws).filter(x=>x.daysElapsed!==null && ['하체','등','가슴'].includes(x.part)) /* 2026-12-27-f: 팔·어깨는 '쉼' 대상 아님 */.sort((a,b)=>b.daysElapsed-a.daysElapsed);
     oldest = known[0] || null;
     const left = Math.round((FLEX_STRENGTH_TARGET_ - n)*10)/10;
-    strength = (left>0 ? `근력 ${left}회 남음` : `이번 주 근력 ${n}회 ✓`) + (oldest && oldest.daysElapsed>=3 ? ` · ${oldest.part} ${oldest.daysElapsed}일 쉼` : '');
+    strength = uxWeekLine_(n, left, uxCardioWeek_(ws, today)) + (oldest && oldest.daysElapsed>=3 ? ` · ${oldest.part} ${oldest.daysElapsed}일 쉼` : '');
   }
   const meal = (state.meals||[]).find(m=>m && m.date===today);
   const has = !!meal && Number(meal.calories)>0;
@@ -5996,9 +5997,30 @@ function uxToday_(){
   const protein = !has ? '오늘 식사 기록 없음' : (p<goal ? `단백질 ${goal-p}g 남음` : `단백질 ${p}g ✓`);
   return {strength, protein, meal:has?meal:null, p, goal, n};
 }
+/* 2026-12-27-g: 근력과 유산소를 한 줄로. 유산소는 주간 점수와 같은 기준(월~일, 30분 이상 또는 3km 이상, 하루 1회) */
+function uxCardioWeek_(ws, today){
+  const wk = getWeekDates(isoWeekKey(today)), n = flexWeekStats_(ws, wk).cardioQ;
+  // 남은 날: 오늘 이미 인정됐으면 오늘은 더 셀 수 없다
+  return {n, need: Math.max(0, FLEX_CARDIO_TARGET_ - n), remain: 7 - wk.indexOf(today) - (qualifiedCardioOnDate_(ws, today) ? 1 : 0), wk};
+}
+function uxWeekLine_(sN, sLeft, c){
+  const cOpen = c.need>0 && c.need<=c.remain;
+  if(sLeft>0 && cOpen) return `근력 ${sLeft}회 · 유산소 ${c.need}회 남음`;
+  const s = sLeft>0 ? `근력 ${sLeft}회 남음` : `근력 ${sN}회 ✓`;
+  // 남은 날로 못 채우면 "남음" 대신 지금까지 횟수만
+  const k = c.need===0 ? `유산소 ${c.n}회 ✓` : cOpen ? `유산소 ${c.need}회 남음` : `유산소 ${c.n}/${FLEX_CARDIO_TARGET_}`;
+  return (sLeft<=0 && c.need===0 ? '이번 주 ' : '') + s + ' · ' + k;
+}
 function uxTodayCard_(){
   const t = uxToday_();
   return `<section class="card ux-today no-print"><button type="button" onclick="uxSheet_('strength')"><span>${esc(t.strength)}</span><span>›</span></button><button type="button" onclick="uxSheet_('protein')"><span>${esc(t.protein)}</span><span>›</span></button></section>`;
+}
+function uxCardioList_(ws, line){
+  const c = uxCardioWeek_(ws, todayISO());
+  const rows = ws.filter(w=>c.wk.includes(w.date) && isQualifiedCardioEntry_(w)).sort((a,b)=>a.date.localeCompare(b.date));
+  return `<b style="display:block; margin-top:16px;">이번 주 유산소 ${c.n} / ${FLEX_CARDIO_TARGET_}회</b>`
+    + rows.map(w=>line(esc(w.name||'유산소'), dLabel(w.date))).join('')
+    + '<p class="p-dim" style="margin:10px 0 0;">30분 이상 또는 3km 이상만 하루 1회로 세요.</p>';
 }
 function uxSheet_(kind){
   uxCloseSheet_();
@@ -6009,6 +6031,7 @@ function uxSheet_(kind){
     body = `<b>이번 주 근력 ${t.n} / ${FLEX_STRENGTH_TARGET_}회</b>` + (ws.length
       ? computeBodyPartRecovery(ws).map(x=>line(`${x.part} <span class="dim">${x.label}${x.assist?' · 보조':''}</span>`, x.daysElapsed===null?'—':`${x.daysElapsed}일 전`)).join('')
         + `<p class="p-dim" style="margin:10px 0 0;">${esc(nextFlexSession_(ws).text)}</p>`
+        + uxCardioList_(ws, line)
       : '<p class="p-dim">아직 운동 기록이 없어요.</p>');
   } else {
     const items = t.meal && Array.isArray(t.meal.items) ? t.meal.items : [];
