@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-27b'; // [2026-12-27b] Claude 분석 갱신 누락 알림·자동 요약 삭제(앱 2026-12-27-k와 짝)
+const CODE_VERSION_ = '2026-12-27c'; // [2026-12-27c] 분석 글 속 수치로 보내던 '인바디 수치 확인 필요' 알림 삭제(앱 2026-12-27-m과 짝)
+// 이전: const CODE_VERSION_ = '2026-12-27b'; // [2026-12-27b] Claude 분석 갱신 누락 알림·자동 요약 삭제(앱 2026-12-27-k와 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27a'; // [2026-12-27a] 워치 유산소 자동 등록: 12/27부터 HC_Workouts의 인정 유산소·골프를 Workouts에 바로 적고 텔레그램 한 줄(hcRegisterCardio_), 나중에 올린 채팅 기록은 같은 줄을 덮음(hcAdoptAuto_). 앱 2026-12-27-d와 짝.
 // 이전: const CODE_VERSION_ = '2026-12-26a'; // [2026-12-26a] 분석 누락 시 경고 대신 '[자동 요약]'을 aiAnalysis에 저장(저장 실패 때만 경고, 앱 2026-12-26-a와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-23a'; // [2026-12-23a] 인바디 제외 결정 시각(excludeAt)을 글자가 아닌 실제 시각으로 비교(앱 2026-12-23-a와 짝): 채팅이 적은 한국 시각(+09:00)이 9시간 미래로 읽혀 앱의 '되돌리기'가 무시되던 문제.
@@ -2441,95 +2442,6 @@ function sendEveningDigest(){
 
 
 /**
- * [2026-09-14 추가] aiAnalysis 텍스트-구조화데이터 불일치 감지.
- * 실제 사고 사례(2026-09-13): Claude 세션이 그날 체중(70.9kg 등)을 aiAnalysis 코멘트
- * 문장 안에는 적어서 업로드했지만, 같은 날짜의 구조화 inbody 레코드({"inbody":[...]}）는
- * 함께 올리는 걸 빠뜨림. 그 결과 값이 Meta 시트의 자유텍스트 안에만 존재하게 되어,
- * 이동평균/기간비교 등 구조화 데이터 기반 계산에서 그 날짜가 통째로 누락됨(발견은
- * 다음날 사용자가 "어제 대비 비교" 요청했을 때 수동 확인으로만 가능했음).
- * [2026-11-21 수정] 오탐 개선(실사고: 2026-11-21, 인바디를 측정하지 않은 날 분석 글만
- * 올렸는데도 경고가 발송됨 — 분석 글 안의 수치는 전부 직전 날짜 값을 인용한 것이었음).
- * 예전엔 "그 날짜에 구조화 inbody 데이터가 있는지"만 봐서, 분석 글에 새 수치가 전혀
- * 없어도(식단·운동만 쓴 날, 과거 값만 인용한 날) 매번 경고가 났음. 이제는 먼저
- * extractLabeledInbodyNumbers_로 분석 글에서 "라벨 붙은"(체중/골격근량/체지방량/체지방률,
- * 그리고 실제로 흔히 쓰는 "인바디 D/D/Dkg"(체중/골격근/체지방량 순) 표기) 수치만 추출한다.
- * 라벨 없는 kg(운동 중량 등)·평균/추세 문구는 무시한다. 추출된 수치가 하나도 없으면
- * 경고하지 않고, 추출된 수치가 최근 14일 안의 기존 인바디 기록과 오차 범위 안으로 맞으면
- * "과거 값 인용"으로 보고 경고하지 않는다(findMatchingPastInbody_). 값을 자동으로 고치거나
- * 추정해서 저장하는 건 여전히 하지 않음(기존 원칙 그대로) — 경고를 보낼지 판단하는 데만 씀.
- * aiAnalysisDate가 없으면(=오늘 날짜로 대체되는 경우) 검사를 건너뜀 — 스킵 사유가
- * 명확하지 않은 채로 오탐 경고를 보내는 것을 방지하기 위함.
- */
-const AI_GAP_FIELD_LABELS_ = [
-  { key: 'weight', field: 'weight', re: /체중\s*([0-9]+(?:\.[0-9]+)?)\s*kg/g, tol: 0.05 },
-  { key: 'muscle', field: 'muscle', re: /골격근량?\s*([0-9]+(?:\.[0-9]+)?)\s*kg/g, tol: 0.05 },
-  { key: 'fat',    field: 'fat',    re: /체지방량\s*([0-9]+(?:\.[0-9]+)?)\s*kg/g, tol: 0.05 },
-  { key: 'fatPct', field: 'fatPct', re: /체지방률\s*([0-9]+(?:\.[0-9]+)?)\s*%/g,  tol: 0.05 },
-];
-// "인바디 70.9/32.6/12.8kg"처럼 순서로만 적는 표기(실제로 가장 흔히 쓰는 형태) — 체중/골격근/체지방량 순.
-const AI_GAP_TRIPLET_RE_ = /인바디[^0-9]{0,6}([0-9]+(?:\.[0-9]+)?)\s*\/\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*([0-9]+(?:\.[0-9]+)?)\s*kg/g;
-const AI_GAP_LABEL_NAMES_ = { weight: '체중', muscle: '골격근량', fat: '체지방량', fatPct: '체지방률' };
-const AI_GAP_LABEL_UNITS_ = { weight: 'kg', muscle: 'kg', fat: 'kg', fatPct: '%' };
-function extractLabeledInbodyNumbers_(text){
-  const out = [];
-  const t = String(text || '');
-  AI_GAP_FIELD_LABELS_.forEach(({key, field, re, tol}) => {
-    re.lastIndex = 0;
-    let m;
-    while((m = re.exec(t))) out.push({ key, field, value: Number(m[1]), tol });
-  });
-  AI_GAP_TRIPLET_RE_.lastIndex = 0;
-  let tm;
-  while((tm = AI_GAP_TRIPLET_RE_.exec(t))){
-    out.push({ key: 'weight', field: 'weight', value: Number(tm[1]), tol: 0.05 });
-    out.push({ key: 'muscle', field: 'muscle', value: Number(tm[2]), tol: 0.05 });
-    out.push({ key: 'fat',    field: 'fat',    value: Number(tm[3]), tol: 0.05 });
-  }
-  return out;
-}
-// 추출된 수치가 전부 최근 14일 안의 기존 인바디 기록(같은 항목, 오차 범위 안)과 맞으면 true(=과거 값 인용으로 보고 경고하지 않음).
-function findMatchingPastInbody_(ss, extracted, targetDate){
-  const recent = readSheet_(ss, SHEETS.inbody).filter(r => r && r.date && daysBetween_(r.date, targetDate) >= 0 && daysBetween_(r.date, targetDate) <= 14);
-  return extracted.every(({field, value, tol}) =>
-    recent.some(r => r[field] !== '' && r[field] != null && Math.abs(Number(r[field]) - value) <= tol)
-  );
-}
-function checkAiAnalysisInbodyGap_(ss, data){
-  if(!data.aiAnalysisDate) return;
-  const targetDate = String(data.aiAnalysisDate).slice(0, 10);
-  // [2026-11-03 추가] 인바디를 일부러 안 쟀다고 표시한 업로드({"inbodySkipped":true})는 경고하지 않는다(음주 다음날 등).
-  if(data.inbodySkipped === true || data.inbodySkipped === 'true') return;
-  // [2026-11-03 추가] 같은 날짜 경고는 하루에 딱 한 번만(Meta 'aiGapAlertedDate'에 날짜 기록). 분석 글을 고쳐 다시 올려도 반복 경고 없음.
-  if(String(getMeta_(ss, 'aiGapAlertedDate') || '') === targetDate) return;
-  const hasInPayload = Array.isArray(data.inbody) && data.inbody.some(r => r && r.date === targetDate);
-  if(hasInPayload) return; // 같은 배치에 구조화 데이터가 함께 왔으면 정상
-  const existing = readSheet_(ss, SHEETS.inbody).find(r => r.date === targetDate);
-  if(existing) return; // 이미 시트에 있으면 정상(과거 분석 재업로드 등)
-  // [2026-11-21 추가] 분석 글에 라벨 붙은 새 수치가 있는지부터 확인 — 없으면(식단·운동만 쓴 날) 경고하지 않음.
-  const extracted = extractLabeledInbodyNumbers_(data.aiAnalysis);
-  if(!extracted.length) return;
-  // [2026-11-21 추가] 추출된 수치가 전부 최근 14일 기존 기록과 일치하면(=과거 값 인용) 경고하지 않음.
-  if(findMatchingPastInbody_(ss, extracted, targetDate)) return;
-  setMeta_(ss, 'aiGapAlertedDate', targetDate); // 2026-11-03: 발송 전에 먼저 기록(발송이 느려져도 중복 방지)
-  const summary = extracted
-    .map(e => `${AI_GAP_LABEL_NAMES_[e.key]} ${e.value}${AI_GAP_LABEL_UNITS_[e.key]}`)
-    .join(', ');
-  sendTelegramMessage_(
-    `📋 <b>인바디 수치 확인 필요</b> (${targetDate})\n` +
-    `분석 글에 새 ${summary} 수치가 있는데, 같은 날 인바디 기록이 시트에 없어요.\n` +
-    `→ 오늘 실제로 쟀다면: 인바디 수치를 보내주세요.\n` +
-    `→ 안 쟀다면: 아무것도 안 하셔도 돼요.`
-  );
-}
-
-
-
-
-
-
-
-
-/**
  * [2026-09-18 추가, 6-A 자동화] aiAnalysis/comprehensiveReport를 새 값으로 덮어쓰기 직전에,
  * "지금까지 저장돼 있던 값"을 ReportHistory 시트에 한 줄 보관.
  * 배경: notion-integration-analysis.md에서 확인된 구조적 한계 — Meta 'aiAnalysis'/
@@ -2911,8 +2823,6 @@ function checkDailyReminders(){
  *  운동(workouts)은 항상 개별 세션 단위로 올리므로 date+name 매칭 그대로 유지.
  *  [2026-07-29·07-31 추가 → 2026-10-18 제거] deployFiles/deployChunk(GitHub 자동배포) 처리는 삭제됨.
  *  [2026-08-04 추가] data.comprehensiveReport가 있으면 Meta에 저장(리포트 탭용).
- *  [2026-09-14 추가] aiAnalysis 처리 직후 checkAiAnalysisInbodyGap_ 호출 — 자세한 배경은
- *  그 함수 주석 참고.
  *  [2026-10-04 추가] 맨 끝에서 하루 점수(DailyScore)를 다시 계산해 저장(refreshDailyScoresForPayload_) —
  *  실패해도 데이터 반영 자체는 영향받지 않도록 try/catch로 감쌈.
  */
@@ -2965,17 +2875,13 @@ function applyIncoming_(ss, data, opts){
   run_('waist', data.waist, () => upsertSheet_(ss, SHEETS.waist, data.waist));
   // [2026-09-19 추가, 개선안 20선 3번] 부작용 기록 클라우드 동기화.
   run_('sideEffects', data.sideEffects, () => upsertSheet_(ss, SHEETS.sideEffects, data.sideEffects, 'symptom'));
-  // [2026-11-03 수정] 앱이 동기화할 때마다 '이미 서버에 있는 분석'을 다시 보내와서(그리고 동기화가 재시도될 때마다)
-  // 인바디 불일치 텔레그램 경고가 반복되던 문제. 이제 분석 글이 시트에 있는 것과 똑같으면 아무것도 하지 않는다(보관·덮어쓰기·경고 모두 생략).
+  // 앱이 이미 서버에 있는 분석을 다시 보내와도 같은 글이면 아무것도 하지 않는다(보관·덮어쓰기 생략). aiAnalysis는 저장만 하고 경고는 없다(2026-12-27c).
   const aiUnchanged_ = !!data.aiAnalysis && String(getMeta_(ss, 'aiAnalysis') || '') === String(data.aiAnalysis);
   if(data.aiAnalysis && !aiUnchanged_){
     // [2026-09-18 추가, 6-A] 덮어쓰기 직전 값을 ReportHistory에 자동 보관.
     archiveReportBeforeOverwrite_(ss, 'aiAnalysis', 'aiAnalysisDate', 'aiAnalysis');
     setMeta_(ss, 'aiAnalysis', data.aiAnalysis);
     setMeta_(ss, 'aiAnalysisDate', data.aiAnalysisDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'));
-    // [2026-09-14 추가] aiAnalysis 텍스트만 올라오고 그 날짜의 구조화 인바디 데이터가
-    // 빠지는 사고 재발 방지용 확인. checkAiAnalysisInbodyGap_ 설명 참고.
-    checkAiAnalysisInbodyGap_(ss, data);
   }
   if(data.comprehensiveReport){
     // [2026-09-18 추가, 6-A] 덮어쓰기 직전 값을 ReportHistory에 자동 보관.
