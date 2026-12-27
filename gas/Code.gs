@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-26a'; // [2026-12-26a] 분석 누락 시 경고 대신 '[자동 요약]'을 aiAnalysis에 저장(저장 실패 때만 경고, 앱 2026-12-26-a와 짝).
+const CODE_VERSION_ = '2026-12-27a'; // [2026-12-27a] 워치 유산소 자동 등록: 12/27부터 HC_Workouts의 인정 유산소·골프를 Workouts에 바로 적고 텔레그램 한 줄(hcRegisterCardio_), 나중에 올린 채팅 기록은 같은 줄을 덮음(hcAdoptAuto_). 앱 2026-12-27-d와 짝.
+// 이전: const CODE_VERSION_ = '2026-12-26a'; // [2026-12-26a] 분석 누락 시 경고 대신 '[자동 요약]'을 aiAnalysis에 저장(저장 실패 때만 경고, 앱 2026-12-26-a와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-23a'; // [2026-12-23a] 인바디 제외 결정 시각(excludeAt)을 글자가 아닌 실제 시각으로 비교(앱 2026-12-23-a와 짝): 채팅이 적은 한국 시각(+09:00)이 9시간 미래로 읽혀 앱의 '되돌리기'가 무시되던 문제.
 // 이전: const CODE_VERSION_ = '2026-12-21b'; // [2026-12-21b] 전체 점검 수정(앱 2026-12-21-b와 짝): 워치 수신 끊김 알림(12시간, 30분마다 확인)·응답 watch(마지막 수신·집계 중단 날짜), 체지방률 추세 부호·날짜 간격·목표 17%, 아침 9시 알림은 공백 알림만(공백마다 1번)
 // 이전: const CODE_VERSION_ = '2026-12-21a'; // [2026-12-21a] 단백질 목표 140~160g·점수 하한 140g(앱 2026-12-21-a와 짝): proteinRuleFor_(date) 날짜 기준 함수 — weekStart·날짜가 2026-12-21 미만이면 옛 기준(하한 120g) 그대로라 과거 점수 불변. WEEKLY_SCORE_VERSION_ 2026-12-21. 텔레그램 단백질 문구도 날짜별.
@@ -3096,6 +3097,7 @@ function applyIncoming_(ss, data, opts){
     checkAndNotifyExercisePRs_(ss, data.workouts);
   }
   const chInbody_ = run_('inbody', data.inbody, () => upsertSheet_(ss, SHEETS.inbody, normalizeIncomingInbody_(ss, data.inbody), null, IB_KEEP_COLS_)); // 2026-10-13: 제외 표시 보존·결정 시각 비교 / 2026-10-31: 인바디 유형 키가 없으면 시트 값 유지
+  if(!fromApp_ && data.workouts && data.workouts.length){ try{ data.workouts = hcAdoptAuto_(ss, data.workouts); }catch(adErr){ Logger.log('워치 자동 등록 줄 합치기 실패(반영은 계속): ' + adErr); } } // 2026-12-27a: 캡처를 나중에 올려도 두 줄이 되지 않게
   if(!wSame_) applyWorkoutRenames_(ss, data.workouts); // 2026-10-18: renameFrom이 있는 운동은 같은 날짜의 이전 이름 행을 새 이름으로 먼저 바꿔 중복 행 방지
   const chWorkouts_ = run_('workouts', data.workouts, () => upsertSheet_(ss, SHEETS.workouts, data.workouts, 'name'));
   const chMeals_ = run_('meals', data.meals, () => upsertSheet_(ss, SHEETS.meals, normalizeIncomingMeals_(ss, data.meals), null, ['items'])); // 2026-10-05-b: 메모의 크레아틴 인식 + 빠진 칸 유지 / 2026-10-18: items 키가 없으면 기존 items 유지
@@ -4585,6 +4587,8 @@ function hcHandlePost_(e){
     const r = hcApply_(SpreadsheetApp.getActiveSpreadsheet(), d, nowIso);
     r.types = Object.keys(d).filter(key => Array.isArray(d[key]) && d[key].length).join(','); // 실제로 온 데이터 종류(심박이 빠졌는지·안 받기로 한 종류가 오는지 확인용)
     st.last = r; st.lastOkAt = nowIso; st.skippedSteps = (st.skippedSteps || 0) + r.skippedSteps;
+    // 2026-12-27a: 유산소 자동 등록 — 잠금을 잡았을 때만(못 잡으면 다음 15분 전송 때 HC_Workouts에서 다시 봄). 실패해도 수신은 성공.
+    if(locked){ try{ hcRegisterCardio_(SpreadsheetApp.getActiveSpreadsheet(), Date.now()); }catch(rgErr){ st.lastError = '자동 등록 실패: ' + String(rgErr).slice(0, 280); st.lastErrorAt = nowIso; } }
   }catch(err){
     st.lastError = String(err).slice(0, 300); st.lastErrorAt = nowIso;
     try{ if(file) file.setDescription('정리 실패: ' + String(err).slice(0, 400)); }catch(dErr){}
@@ -4592,6 +4596,142 @@ function hcHandlePost_(e){
   st.lastRecv = nowIso; st.n = (st.n || 0) + 1; st.bytes = (st.bytes || 0) + body.length;
   hcStatSave_(st);
   return json({ok: true});
+}
+
+/* [2026-12-27a] 워치 유산소 자동 등록(정희님 요청, 4주 비교를 기다리지 않음) — HC_Workouts → Workouts.
+ *  대상: 12/27 이후 유산소·골프 중 30분 이상 또는 3km 이상. 걷기·러닝머신은 평균 4.0km/h 이상 또는 분당 100보 이상도 필요. 근력은 등록 안 함.
+ *  칼로리: adoptedKcal, 골프만 3.5MET × 최근 체중 × 시간(워치 값·이력은 크게 나옴).
+ *  중복: 같은 날·같은 종류에서 거리 차 0.15km 이내(거리가 없으면 시간 차 7분 이내)면 이미 있는 것. 기존 줄 하나는 워치 기록 하나에만 짝.
+ *  한 번 처리한 hcId는 속성 HC_AUTO_REG에 남겨, 앱에서 지우거나 고친 기록을 다시 만들지 않는다. 과거 기록은 건드리지 않는다. */
+const HC_AUTO_FROM_ = '2026-12-27', HC_AUTO_DAYS_ = 3, HC_AUTO_KEEP_DAYS_ = 14, HC_AUTO_MARK_ = '워치 자동 등록';
+const HC_AUTO_KM_GAP_ = 0.15, HC_AUTO_MIN_GAP_ = 7, HC_AUTO_GOLF_MET_ = 3.5;
+function hcAutoKind_(w){ // Workouts 행 → 'golf' | 'cardio' | ''
+  if(/골프/.test(String(w.name || ''))) return 'golf';
+  return String(w.part || '').trim() === '유산소' ? 'cardio' : '';
+}
+function hcAutoKm_(w){
+  const v = hcNum_(w.distanceKm); if(v !== null && v > 0) return v;
+  const m = String(w.name || '').match(/(\d+(?:\.\d+)?)\s*km/i); return m ? Number(m[1]) : null;
+}
+function hcSameSession_(a, b){
+  const ka = hcAutoKm_(a), kb = hcAutoKm_(b);
+  if(ka !== null && kb !== null) return Math.abs(ka - kb) <= HC_AUTO_KM_GAP_ + 1e-9;
+  const da = hcNum_(a.durationMin), db = hcNum_(b.durationMin);
+  if(da !== null && db !== null) return Math.abs(da - db) <= HC_AUTO_MIN_GAP_;
+  return true; // 견줄 칸이 없으면 같은 것으로 봄(두 줄보다 안 적는 쪽)
+}
+function hcSessionGap_(a, b){
+  const ka = hcAutoKm_(a), kb = hcAutoKm_(b);
+  if(ka !== null && kb !== null) return Math.abs(ka - kb);
+  return Math.abs((hcNum_(a.durationMin) || 0) - (hcNum_(b.durationMin) || 0));
+}
+function hcAutoTarget_(h){
+  if(h.kind !== 'cardio' && h.kind !== 'golf') return false;
+  const dur = hcNum_(h.durationMin), km = hcNum_(h.distanceKm), steps = hcNum_(h.steps);
+  if(!((dur !== null && dur >= 30) || (km !== null && km >= 3))) return false;
+  const ty = String(h.hcType);
+  if(ty !== '79' && ty !== '57') return true;
+  if(!dur) return false;
+  const speed = km ? Math.round(km / (dur / 60) * 10) / 10 : 0;
+  return speed >= CARDIO_WALK_MIN_KMH_ || (!!steps && steps / dur >= CARDIO_WALK_MIN_SPM_);
+}
+function hcAutoName_(h){
+  if(h.kind === 'golf') return '골프 연습';
+  const km = hcNum_(h.distanceKm), ty = String(h.hcType);
+  const base = ty === '79' ? '걷기' : (ty === '57' ? '러닝머신' : hcTypeInfo_(ty).name);
+  return km ? base + ' ' + (Math.round(km * 100) / 100).toFixed(2) + 'km' : base;
+}
+function hcAutoRecord_(h, weightKg, nowIso){
+  const dur = hcNum_(h.durationMin), km = hcNum_(h.distanceKm), hr = hcNum_(h.avgHR), steps = hcNum_(h.steps);
+  let kcal = hcNum_(h.adoptedKcal);
+  if(h.kind === 'golf') kcal = (weightKg && dur) ? Math.round(HC_AUTO_GOLF_MET_ * weightKg * dur / 60) : null;
+  return {date: h.date, name: hcAutoName_(h), part: '유산소', calories: kcal, avgHR: hr, durationMin: dur,
+    distanceKm: km === null ? null : Math.round(km * 100) / 100, treadmillSteps: String(h.hcType) === '57' ? steps : null,
+    note: HC_AUTO_MARK_ + ' · ' + String(h.start || '').slice(11, 16) + ' 시작 · hcId ' + h.hcId, updatedAt: nowIso};
+}
+/** (순수) 무엇을 새로 적을지. reg = {hcId:[날짜, 이름]}, weightOn(날짜) = 그날까지 최근 체중, deleted = 삭제 표시 {키:시각} */
+function hcAutoPlan_(hcRows, existing, reg, weightOn, deleted, nowIso){
+  const claims = Object.assign({}, reg), inserts = [];
+  const day = v => String(v || '').slice(0, 10), key = (d, n) => d + '|' + String(n || '').trim();
+  const taken = {}; Object.keys(claims).forEach(id => { taken[key(claims[id][0], claims[id][1])] = true; });
+  const todo = hcRows.filter(h => h.hcId && !claims[h.hcId] && hcAutoTarget_(h)).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  todo.forEach(h => { // 먼저 note에 같은 hcId가 있는 줄
+    const e = existing.filter(x => String(x.note || '').indexOf(String(h.hcId)) !== -1)[0];
+    if(e){ claims[h.hcId] = [day(e.date), e.name]; taken[key(day(e.date), e.name)] = true; }
+  });
+  todo.filter(h => !claims[h.hcId]).forEach(h => {
+    const hit = existing.filter(x => day(x.date) === h.date && hcAutoKind_(x) === h.kind && !taken[key(h.date, x.name)] && hcSameSession_(x, h))
+      .sort((a, b) => hcSessionGap_(a, h) - hcSessionGap_(b, h))[0];
+    if(hit){ claims[h.hcId] = [h.date, hit.name]; taken[key(h.date, hit.name)] = true; return; }
+    const rec = hcAutoRecord_(h, weightOn(h.date), nowIso);
+    const used = n => !!deleted['k:' + key(h.date, n)] || existing.concat(inserts).some(x => key(day(x.date), x.name) === key(h.date, n));
+    const base = rec.name; for(let i = 2; used(rec.name); i++) rec.name = base + ' (' + i + ')'; // 같은 날 같은 이름은 덮어쓰기가 되므로
+    inserts.push(rec); claims[h.hcId] = [h.date, rec.name]; taken[key(h.date, rec.name)] = true;
+  });
+  return {inserts: inserts, claims: claims};
+}
+function hcAutoRegLoad_(){ try{ return JSON.parse(PropertiesService.getScriptProperties().getProperty('HC_AUTO_REG') || '{}') || {}; }catch(e){ return {}; } }
+function hcAutoRegSave_(reg, todayStr){
+  const cut = dsDateMinus_(todayStr, HC_AUTO_KEEP_DAYS_), out = {};
+  Object.keys(reg).forEach(id => { if(reg[id][0] >= cut) out[id] = reg[id]; });
+  PropertiesService.getScriptProperties().setProperty('HC_AUTO_REG', JSON.stringify(out));
+}
+function hcDeletedWorkouts_(ss){
+  try{ const raw = getMeta_(ss, 'deletedIds'); const o = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : {}; return o || {}; }catch(e){ return {}; }
+}
+/** 잠금을 잡은 채 부른다(hcHandlePost_). */
+function hcRegisterCardio_(ss, nowMs){
+  const today = hcKstDate_(nowMs);
+  let from = dsDateMinus_(today, HC_AUTO_DAYS_); if(from < HC_AUTO_FROM_) from = HC_AUTO_FROM_;
+  const hcRows = hcRead_(ss, HC_SHEETS_.workouts).rows.filter(r => r.date >= from);
+  const reg = hcAutoRegLoad_();
+  if(!hcRows.some(h => h.hcId && !reg[h.hcId] && hcAutoTarget_(h))) return 0;
+  const existing = readSheet_(ss, SHEETS.workouts).filter(r => wsDate_(r.date) >= from);
+  const inbody = validInbody_(readSheet_(ss, SHEETS.inbody)).filter(r => hcNum_(r.weight)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const weightOn = d => { const r = inbody.filter(x => wsDate_(x.date) <= d).pop(); return r ? hcNum_(r.weight) : null; };
+  const plan = hcAutoPlan_(hcRows, existing, reg, weightOn, hcDeletedWorkouts_(ss).workouts || {}, new Date(nowMs).toISOString());
+  if(plan.inserts.length) upsertSheet_(ss, SHEETS.workouts, plan.inserts, 'name');
+  hcAutoRegSave_(plan.claims, today);
+  if(!plan.inserts.length) return 0;
+  try{ refreshDailyScoresForPayload_(ss, {workouts: plan.inserts}); }catch(sErr){ Logger.log('자동 등록 뒤 점수 다시 계산 실패: ' + sErr); }
+  sendTelegramMessage_(plan.inserts.map(r => '⌚ 유산소 등록: ' + Number(r.date.slice(5, 7)) + '/' + Number(r.date.slice(8, 10)) + ' ' + escapeHtml_(r.name)
+    + (r.durationMin ? ' · ' + Math.round(r.durationMin) + '분' : '') + (r.calories ? ' · ' + r.calories + 'kcal' : '')).join('\n'));
+  return plan.inserts.length;
+}
+/** 채팅 업로드가 자동 등록 줄과 같은 운동을 다른 이름으로 올리면, 그 줄의 이름을 바꿔 덮어쓰게 한다(빠진 칸은 워치 값 유지).
+ *  옛 이름은 삭제 표시를 남겨, 이미 받아 간 앱이 옛 줄을 다시 올리지 않게 한다. */
+function hcAdoptAuto_(ss, workouts){
+  const mine = workouts.filter(w => w && w.name && wsDate_(w.date) >= HC_AUTO_FROM_ && hcAutoKind_(w));
+  if(!mine.length) return workouts;
+  const sh = getOrCreateSheet_(ss, SHEETS.workouts.name, SHEETS.workouts.cols);
+  const values = sh.getDataRange().getValues(), header = values[0];
+  const ni = header.indexOf('name');
+  const rows = values.slice(1).map((v, i) => { const o = {row: i + 2}; header.forEach((h, c) => { o[h] = hcCell_(v[c]); }); return o; });
+  const sameName = (r, w, n) => wsDate_(r.date) === wsDate_(w.date) && String(r.name).trim() === String(n).trim();
+  const used = {}; const renamed = [];
+  const out = workouts.map(w => {
+    if(mine.indexOf(w) === -1 || rows.some(r => sameName(r, w, w.name))) return w;
+    const hit = rows.filter(r => !used[r.row] && wsDate_(r.date) === wsDate_(w.date) && String(r.note || '').indexOf(HC_AUTO_MARK_) === 0
+        && hcAutoKind_(r) === hcAutoKind_(w) && hcSameSession_(r, w) && !workouts.some(o => o && sameName(r, o, o.name)))
+      .sort((a, b) => hcSessionGap_(a, w) - hcSessionGap_(b, w))[0];
+    if(!hit) return w;
+    used[hit.row] = true; renamed.push({date: wsDate_(w.date), from: hit.name, to: w.name});
+    sh.getRange(hit.row, ni + 1).setValue(w.name);
+    const m = Object.assign({}, w);
+    ['calories', 'avgHR', 'durationMin', 'distanceKm', 'treadmillSteps'].forEach(c => { if(m[c] === undefined && hit[c] !== '' && hit[c] !== undefined) m[c] = hit[c]; });
+    return m;
+  });
+  if(!renamed.length) return out;
+  invalidateSheetCache_(SHEETS.workouts.name);
+  const del = hcDeletedWorkouts_(ss); del.workouts = del.workouts || {};
+  const reg = hcAutoRegLoad_();
+  renamed.forEach(x => {
+    del.workouts['k:' + x.date + '|' + String(x.from).trim()] = new Date().toISOString();
+    Object.keys(reg).forEach(id => { if(reg[id][0] === x.date && reg[id][1] === x.from) reg[id] = [x.date, x.to]; });
+  });
+  setMeta_(ss, 'deletedIds', JSON.stringify(del));
+  hcAutoRegSave_(reg, hcKstDate_(Date.now()));
+  return out;
 }
 
 /** 앱 설정 카드용(읽기 전용 + 비밀키가 없으면 만듦). */
@@ -4844,8 +4984,11 @@ function insDaily_(ss){
 function hcBuildCompare_(ss, from, to, today){
   const exSteps = {}; readSheet_(ss, SHEETS.steps).forEach(r => { if(hcNum_(r.steps) !== null) exSteps[String(r.date).slice(0, 10)] = hcNum_(r.steps); });
   const hSteps = {}; hcRead_(ss, HC_SHEETS_.steps).rows.forEach(r => { hSteps[r.date] = hcNum_(r.steps); });
-  const exW = readSheet_(ss, SHEETS.workouts).map(r => ({date: String(r.date).slice(0, 10), name: r.name, kind: hcExistingKind_(r), durationMin: r.durationMin, distanceKm: r.distanceKm, avgHR: r.avgHR}));
-  const hW = hcRead_(ss, HC_SHEETS_.workouts).rows.filter(r => r.kind !== 'etc');
+  const exW = readSheet_(ss, SHEETS.workouts).filter(r => String(r.note || '').indexOf(HC_AUTO_MARK_) !== 0).map(r => ({date: String(r.date).slice(0, 10), name: r.name, kind: hcExistingKind_(r), durationMin: r.durationMin, distanceKm: r.distanceKm, avgHR: r.avgHR}));
+  // 2026-12-27a: 자동 등록한 줄은 워치 값 그대로라 비교에서 양쪽 다 뺀다
+  const autoNotes = readSheet_(ss, SHEETS.workouts).map(r => String(r.note || '')).filter(n => n.indexOf(HC_AUTO_MARK_) === 0);
+  const auto_ = h => autoNotes.some(n => n.indexOf(String(h.hcId)) !== -1);
+  const hW = hcRead_(ss, HC_SHEETS_.workouts).rows.filter(r => r.kind !== 'etc' && !auto_(r));
   const c = hcCompare_(exSteps, hSteps, exW, hW, from, to, today);
   let sh = ss.getSheetByName('HC_Compare'); if(!sh){ sh = ss.insertSheet('HC_Compare'); }
   sh.clearContents(); sh.getRange(1, 1, sh.getMaxRows(), 1).setNumberFormat('@');
