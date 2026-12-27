@@ -245,8 +245,8 @@ main{padding-top:12px; display:flex; flex-direction:column; gap:26px;}
 .insight.tone-good{border-left:3px solid var(--c-good);}
 
 /* CHARTS */
-.chart-grid{display:grid; grid-template-columns:1fr; gap:12px;}
-@media(min-width:640px){.chart-grid{grid-template-columns:1fr 1fr;}}
+.chart-grid{display:grid; grid-template-columns:minmax(0,1fr); gap:12px;}
+@media(min-width:640px){.chart-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}}
 .chart-card .ch-head{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:4px;}
 .ch-title{font-size:12px; font-weight:600; color:var(--text-dim);}
 .ch-now{font-family:var(--font-mono); font-size:16px; font-weight:700;}
@@ -662,7 +662,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-27-g (홈 첫 줄에 근력·유산소를 함께 표시. 짝: Code.gs 2026-12-27a)';
+const APP_BUILD_VERSION = '2026-12-27-h (변화 화면 그래프 카드 순서 정리. 짝: Code.gs 2026-12-27a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -2046,6 +2046,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-h','변화 화면 그래프를 정리했어요. 제지방량 카드는 빼고, 인바디 유형 → 크레아틴 복용 순으로 옮겼고, 허리둘레 추적은 크레아틴 옆 1칸으로 줄였어요'],
   ['2026-12-27-g','홈 맨 위 첫 줄에 유산소를 근력과 함께 보여줘요. 누르면 이번 주 유산소 기록도 같이 떠요'],
   ['2026-12-27-f','부위별 회복에 보조 자극을 반영했어요. 벤치·체스트·인클라인 프레스·푸시업·딥스는 삼두, 랫 풀다운·로우·풀업·턱걸이는 이두로도 보고 "보조"라고 표시해요. 홈 첫 줄의 "N일 쉼"은 하체·등·가슴만 보여요. 점수·근력 횟수·볼륨은 그대로예요.'],
   ['2026-12-27-e','근력 A·B를 둘 다 전신(하체·등·가슴) 루틴으로 바꿨어요. 직전 근력에 벤치프레스가 있으면 B, 그 밖엔 A를 추천하고, 운동 탭 추천 아래에 종목·세트·중량이 보여요.'],
@@ -5873,17 +5874,14 @@ function renderDashboard(view){
               const mapOf_ = (rows,key) => Object.fromEntries(movingAverage(rows,key,7).filter(r=>r[key+'MA']!=null).map(r=>[r.date, r[key+'MA']]));
               const ibBC_ = ib.filter(r=>r.muscle!=null);
               const creMap_ = creatineMap_();
-              const leanOf_ = r => (r.weight!=null && r.fat!=null) ? Math.round((r.weight-r.fat)*100)/100 : null;
-              const ibLeanAll_ = ibAll_.map(r => ({...r, lean: leanOf_(r)}));
-              const ibLean_ = ib.map(r => ({...r, lean: leanOf_(r)})).filter(r => r.lean!=null);
               return chartCardMA_('체중', ibAll_, 'weight', 'kg', '--c-weight', null, mapOf_(ib,'weight'), {shadeMap: creMap_})
                 + chartCardMA_('골격근', ibAll_, 'muscle', 'kg', '--c-muscle', MUSCLE_BASELINE, mapOf_(ibBC_,'muscle'), {shadeMap: creMap_})
                 + chartCardMA_('체지방량', ibAll_, 'fat', 'kg', '--c-fat', null, mapOf_(ibBC_,'fat'))
                 + chartCardMA_('체지방률', ibAll_, 'fatPct', '%', '--c-fatpct', 17, mapOf_(ibBC_,'fatPct'))
-                + chartCardMA_('제지방량(체중−체지방)', ibLeanAll_, 'lean', 'kg', '--c-neutral', null, mapOf_(ibLean_,'lean'), {note:'뼈·수분 포함, 근육 보존 확인용'})
+                + bodyTypeSummaryCard_(bodyTypeStats_(ibAll_)) // 2026-12-27-h: 인바디 유형 2장 → 크레아틴 → 허리둘레(1칸씩)
+                + bodyTypeScatterCard_(ibAll_)
                 + renderCreatineSection(ib)
-                + bodyTypeSummaryCard_(bodyTypeStats_(ibAll_)) // 2026-10-31-c: 인바디 유형은 크레아틴 카드 뒤 2장(요약 + 체중×골격근 산점도)으로 분리
-                + bodyTypeScatterCard_(ibAll_);
+                + renderWaistCard_();
             })()}
           </div>
           ${expandToggleRow('maTable', maFat.length, '일별 상세 기록 보기')}
@@ -5912,38 +5910,6 @@ function renderDashboard(view){
       })()}
     </section>
 
-    <section class="card">
-      <div class="section-label good">${secNum('00d')}허리둘레 추적</div>
-      <p class="p-dim">체지방이 줄어도 복부는 가장 늦게 반영되는 경우가 많아, 인바디와 별도로 허리둘레 추이를 함께 기록하면 판단에 도움이 됩니다.</p>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:12px 0;">
-        <input type="date" id="waistDateInput" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text); background:var(--panel-alt);">
-        <input type="number" step="0.1" id="waistValueInput" placeholder="cm" style="width:80px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel-alt);">
-        <button onclick="addWaistEntry()" class="btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:var(--c-waist); color:#fff; font-weight:600; cursor:pointer;">추가</button>
-      </div>
-      ${state.waist.length ? chartCard('허리둘레', [...state.waist].sort((a,b)=>a.date.localeCompare(b.date)), 'waist', 'cm', '--c-waist', null, null) : `<div class="empty-state">아직 기록된 허리둘레가 없어요. 위에서 날짜와 cm를 입력해 추가해보세요.</div>`}
-      ${(() => {
-        // 2026-09-19 추가(20선 6번): 체지방량(kg) 변화 방향과 허리둘레 변화 방향 교차검증 카드.
-        const wfx = computeWaistFatCrossCheck();
-        if(!wfx) return '';
-        return `<div class="alert-item ${wfx.tone==='warn'?'tone-warn-item':wfx.tone==='good'?'tone-good-item':''}" style="margin-top:12px;">
-          <div class="alert-icon tone-${wfx.tone}">${wfx.tone==='warn'?ICONS.up:wfx.tone==='good'?ICONS.down:ICONS.target}</div>
-          <div class="alert-body"><div class="alert-title tone-${wfx.tone}">허리둘레 × 체지방량 교차검증 <span class="dim" style="font-weight:500;">(허리 ${wfx.waistRange} · 체지방 ${wfx.fatRange})</span></div><div class="alert-detail">${wfx.text}</div></div>
-        </div>`;
-      })()}
-      ${state.waist.length ? `<div style="overflow-x:auto; margin-top:12px;">
-        <table class="data-table">
-          <thead><tr><th style="text-align:left">날짜</th><th>허리둘레</th><th></th></tr></thead>
-          <tbody>
-            ${previewRows('waist', [...state.waist].sort((a,b)=>b.date.localeCompare(a.date))).map(w => `<tr>
-              <td>${w.date}</td>
-              <td>${fmt(w.waist)}cm</td>
-              <td><button onclick="deleteWaistEntry('${w.date}')" style="background:none; border:none; color:var(--text-faint); cursor:pointer; font-family:var(--font-body); font-size:12px;">삭제</button></td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
-        ${listToggleRow('waist', state.waist.length)}
-      </div>` : ''}
-    </section>
 
     `}${view!=='check' ? '' : `
     <section>
@@ -6312,6 +6278,43 @@ function creatineStripSVG_(map, todayIso){
   let bars = '';
   for(let i=0;i<DAYS;i++){ const iso = isoAddDays_(startIso, i); if(map[iso]) bars += `<rect x="${(2+i*bw).toFixed(1)}" y="0" width="${(bw-1).toFixed(1)}" height="${H}" rx="1.5" fill="var(--c-waist)"><title>${iso} 크레아틴 ${map[iso]}g</title></rect>`; }
   return {svg:`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%; height:${H}px; display:block;" role="img" aria-label="최근 60일 크레아틴 복용 띠">${bars}</svg>`, startIso};
+}
+// 2026-12-27-h: 허리둘레는 전체 폭 섹션 대신 체성분 그래프 격자의 1칸 카드(크레아틴 복용 옆).
+function renderWaistCard_(){
+  const sorted = [...state.waist].sort((a,b)=>a.date.localeCompare(b.date));
+  const last = sorted[sorted.length-1];
+  return `<div class="card chart-card">
+      <div class="ch-head"><span class="ch-title">허리둘레 추적</span><span class="ch-now mono" style="color:var(--c-waist)">${last ? fmt(last.waist)+'cm' : '—'}</span></div>
+      <p class="p-dim">체지방이 줄어도 복부는 가장 늦게 반영되는 경우가 많아, 인바디와 별도로 허리둘레 추이를 함께 기록하면 판단에 도움이 됩니다.</p>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:12px 0;">
+        <input type="date" id="waistDateInput" value="${todayISO()}" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-body); color:var(--text); background:var(--panel-alt);">
+        <input type="number" step="0.1" id="waistValueInput" placeholder="cm" style="width:80px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel-alt);">
+        <button onclick="addWaistEntry()" class="btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:var(--c-waist); color:#fff; font-weight:600; cursor:pointer;">추가</button>
+      </div>
+      ${state.waist.length ? lineChartSVG(sorted, 'waist', '--c-waist', {}) : `<div class="empty-state">아직 기록된 허리둘레가 없어요. 위에서 날짜와 cm를 입력해 추가해보세요.</div>`}
+      ${(() => {
+        // 2026-09-19 추가(20선 6번): 체지방량(kg) 변화 방향과 허리둘레 변화 방향 교차검증 카드.
+        const wfx = computeWaistFatCrossCheck();
+        if(!wfx) return '';
+        return `<div class="alert-item ${wfx.tone==='warn'?'tone-warn-item':wfx.tone==='good'?'tone-good-item':''}" style="margin-top:12px;">
+          <div class="alert-icon tone-${wfx.tone}">${wfx.tone==='warn'?ICONS.up:wfx.tone==='good'?ICONS.down:ICONS.target}</div>
+          <div class="alert-body"><div class="alert-title tone-${wfx.tone}">허리둘레 × 체지방량 교차검증 <span class="dim" style="font-weight:500;">(허리 ${wfx.waistRange} · 체지방 ${wfx.fatRange})</span></div><div class="alert-detail">${wfx.text}</div></div>
+        </div>`;
+      })()}
+      ${state.waist.length ? `<div style="overflow-x:auto; margin-top:12px;">
+        <table class="data-table">
+          <thead><tr><th style="text-align:left">날짜</th><th>허리둘레</th><th></th></tr></thead>
+          <tbody>
+            ${previewRows('waist', [...state.waist].sort((a,b)=>b.date.localeCompare(a.date))).map(w => `<tr>
+              <td>${w.date}</td>
+              <td>${fmt(w.waist)}cm</td>
+              <td><button onclick="deleteWaistEntry('${w.date}')" style="background:none; border:none; color:var(--text-faint); cursor:pointer; font-family:var(--font-body); font-size:12px;">삭제</button></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+        ${listToggleRow('waist', state.waist.length)}
+      </div>` : ''}
+  </div>`;
 }
 function renderCreatineSection(ib){
   // 2026-11-22 개편(크레아틴 비교기준 개선 3단계, 정희님 컨펌): A안 4구간(거의 안 먹음/일부 복용/많이 복용/목표선)으로
