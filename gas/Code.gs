@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-27a'; // [2026-12-27a] 워치 유산소 자동 등록: 12/27부터 HC_Workouts의 인정 유산소·골프를 Workouts에 바로 적고 텔레그램 한 줄(hcRegisterCardio_), 나중에 올린 채팅 기록은 같은 줄을 덮음(hcAdoptAuto_). 앱 2026-12-27-d와 짝.
+const CODE_VERSION_ = '2026-12-27b'; // [2026-12-27b] Claude 분석 갱신 누락 알림·자동 요약 삭제(앱 2026-12-27-k와 짝)
+// 이전: const CODE_VERSION_ = '2026-12-27a'; // [2026-12-27a] 워치 유산소 자동 등록: 12/27부터 HC_Workouts의 인정 유산소·골프를 Workouts에 바로 적고 텔레그램 한 줄(hcRegisterCardio_), 나중에 올린 채팅 기록은 같은 줄을 덮음(hcAdoptAuto_). 앱 2026-12-27-d와 짝.
 // 이전: const CODE_VERSION_ = '2026-12-26a'; // [2026-12-26a] 분석 누락 시 경고 대신 '[자동 요약]'을 aiAnalysis에 저장(저장 실패 때만 경고, 앱 2026-12-26-a와 짝).
 // 이전: const CODE_VERSION_ = '2026-12-23a'; // [2026-12-23a] 인바디 제외 결정 시각(excludeAt)을 글자가 아닌 실제 시각으로 비교(앱 2026-12-23-a와 짝): 채팅이 적은 한국 시각(+09:00)이 9시간 미래로 읽혀 앱의 '되돌리기'가 무시되던 문제.
 // 이전: const CODE_VERSION_ = '2026-12-21b'; // [2026-12-21b] 전체 점검 수정(앱 2026-12-21-b와 짝): 워치 수신 끊김 알림(12시간, 30분마다 확인)·응답 watch(마지막 수신·집계 중단 날짜), 체지방률 추세 부호·날짜 간격·목표 17%, 아침 9시 알림은 공백 알림만(공백마다 1번)
@@ -956,147 +957,6 @@ function normalizeIncomingInbody_(ss, rows){
     return out;
   });
 }
-/**
- * [2026-10-13 추가] Claude 분석 누락 경고. 실사고(2026-10-13): 새 인바디를 올리면서 분석(aiAnalysis)을 같이 올리지 않아 앱의
- * "Claude 분석" 카드가 10/10에 멈춘 채 며칠 지나도 아무 알림이 없었음. 인박스(채팅 업로드)로 들어온 파일만 센다 — 앱의 14일 동기화는
- * 매번 최근 인바디를 다시 보내므로 세면 오탐이 난다. 날짜 문자열 대신 "수신 시각"을 비교(aiAnalysisDate는 시트가 UTC Date로 바꿀 수 있음).
- */
-const ANALYSIS_LAG_MIN_ = 20; // 분
-function recordInboxArrival_(data){
-  const props = PropertiesService.getScriptProperties();
-  const now = new Date().toISOString();
-  const hasData = (Array.isArray(data.inbody) && data.inbody.length) || (Array.isArray(data.meals) && data.meals.length);
-  if(hasData){
-    const dates = [].concat(data.inbody || [], data.meals || []).map(r => r && r.date).filter(Boolean).map(d => String(d).slice(0, 10)).sort();
-    props.setProperty('inboxDataAt', now);
-    props.setProperty('inboxDataDate', dates.length ? dates[dates.length - 1] : '');
-    // 2026-10-18: 분석 없이 들어온 데이터 건수(분석이 같은 파일에 있거나 이후 올라오면 0으로 되돌림) — 경고 문구와 앱 분석 카드 표시용
-    const prevN = Number(props.getProperty('inboxPendingCount') || 0);
-    props.setProperty('inboxPendingCount', String(data.aiAnalysis ? 0 : prevN + 1));
-  }
-  if(data.aiAnalysis){
-    props.setProperty('inboxAnalysisAt', now);
-    props.setProperty('inboxPendingCount', '0');
-  }
-}
-/** 2026-10-18: 앱 분석 카드용 상태. pendingCount>0이면 "분석 이후 새 데이터가 들어옴". 실패하면 null(앱은 표시만 생략). */
-function getInboxStatus_(){
-  try{
-    const props = PropertiesService.getScriptProperties();
-    const dataAt = props.getProperty('inboxDataAt') || null;
-    const analysisAt = props.getProperty('inboxAnalysisAt') || null;
-    const n = Number(props.getProperty('inboxPendingCount') || 0);
-    const lagging = !!dataAt && (!analysisAt || analysisAt < dataAt) && props.getProperty('inboxAutoSummaryFor') !== dataAt; // 2026-12-26: 자동 요약이 반영한 데이터는 세지 않음
-    return {dataAt: dataAt, analysisAt: analysisAt, pendingCount: lagging ? n : 0};
-  } catch(e){ return null; }
-}
-function kstLabel_(iso){
-  if(!iso) return '기록 없음';
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? '기록 없음' : Utilities.formatDate(d, 'Asia/Seoul', 'M/d HH:mm');
-}
-/**
- * [2026-12-26] 분석 없이 데이터만 들어온 지 ANALYSIS_LAG_MIN_분이 지나면, 경고 대신 서버가 시트 값으로 '사실 요약'을
- * aiAnalysis에 적는다(목표 현황·신호등·경고·권고 없음). 직전 값은 ReportHistory에 보관하고, 이후 Claude가 올린 분석은 평소처럼 덮어쓴다.
- * 저장에 실패할 때만 예전 경고를 보낸다. 데이터 직전(AUTO_SUMMARY_KEEP_MIN_분 이내)에 올라온 Claude 분석은 덮지 않는다(파일을 나눠 올린 경우).
- */
-const AUTO_SUMMARY_MARK_ = '[자동 요약]';
-const AUTO_SUMMARY_KEEP_MIN_ = 5;
-const AUTO_SUMMARY_BUSY_LIMIT_MIN_ = 30; // 다른 기록 정리 중(잠금)이면 다음 1분에 다시, 이 시간까지 못 쓰면 실패로 본다
-function analysisPending_(props){
-  const dataAt = props.getProperty('inboxDataAt');
-  if(!dataAt) return null;
-  const analysisAt = props.getProperty('inboxAnalysisAt') || '';
-  if(analysisAt >= dataAt) return null; // 데이터 이후(또는 같은 파일)에 분석이 올라옴
-  if(props.getProperty('inboxLagAlertedFor') === dataAt) return null; // 같은 도착 건은 1회만(요약 또는 경고)
-  if(analysisAt && Date.parse(dataAt) - Date.parse(analysisAt) <= AUTO_SUMMARY_KEEP_MIN_ * 60000) return null;
-  return {dataAt: dataAt, analysisAt: analysisAt};
-}
-function checkAnalysisLag_(ss){
-  const props = PropertiesService.getScriptProperties();
-  const p = analysisPending_(props);
-  if(!p) return;
-  const lagMin = Math.round((Date.now() - new Date(p.dataAt).getTime()) / 60000);
-  if(lagMin < ANALYSIS_LAG_MIN_) return;
-  const dataDate = props.getProperty('inboxDataDate') || '';
-  try{
-    const w = withWriteLock_(() => {
-      if(!analysisPending_(props)) return; // 잠금을 기다리는 사이 분석이 올라옴
-      invalidateSheetCache_(); META_CACHE_ = null; // 이 실행에서 앞서 읽어 둔 값 말고 지금 시트 값으로
-      saveAutoSummary_(ss, dataDate, new Date());
-      props.setProperty('inboxAutoSummaryFor', p.dataAt);
-      props.setProperty('inboxLagAlertedFor', p.dataAt);
-    });
-    if(!w.busy || lagMin < AUTO_SUMMARY_BUSY_LIMIT_MIN_) return;
-  } catch(sumErr){
-    Logger.log('자동 요약 저장 실패: ' + sumErr);
-  }
-  sendTelegramMessage_(
-    `⚠️ <b>Claude 분석 갱신 누락 의심</b>\n` +
-    `새 인바디/식단${dataDate ? '(' + dataDate + ' 기준)' : ''}이 ${lagMin}분 전에 들어왔는데, 그 뒤로 "Claude 분석"이 올라오지 않았고 자동 요약 저장도 실패했어요. ` +
-    `앱의 분석 카드는 마지막 분석 내용 그대로 남아 있어요. 채팅에서 분석도 올려달라고 요청해 주세요.\n` +
-    `· 마지막 분석: ${kstLabel_(p.analysisAt)} · 마지막 데이터: ${kstLabel_(p.dataAt)} · 분석 이후 새 데이터 ${Number(props.getProperty('inboxPendingCount') || 0)}건`
-  );
-  props.setProperty('inboxLagAlertedFor', p.dataAt);
-}
-function saveAutoSummary_(ss, dataDate, now){
-  const date = dataDate || Utilities.formatDate(now, 'Asia/Seoul', 'yyyy-MM-dd');
-  const text = buildAutoSummary_(date, readSheet_(ss, SHEETS.inbody), readSheet_(ss, SHEETS.meals), readSheet_(ss, SHEETS.workouts));
-  archiveReportBeforeOverwrite_(ss, 'aiAnalysis', 'aiAnalysisDate', 'aiAnalysis');
-  setMeta_(ss, 'aiAnalysis', text);
-  setMeta_(ss, 'aiAnalysisDate', Utilities.formatDate(now, 'Asia/Seoul', "yyyy-MM-dd'T'HH:mm:ssXXX"));
-}
-/** 순수 계산(시트 접근 없음): 최신 인바디·직전 대비·7번 평균 비교, 그날 식단·운동. */
-function buildAutoSummary_(date, allInbody, allMeals, allWorkouts){
-  const md = d => Number(String(d).slice(5, 7)) + '/' + Number(String(d).slice(8, 10));
-  const has = v => v !== null && v !== undefined && v !== '' && !isNaN(Number(v));
-  const r1 = v => (Math.round(Number(v) * 10) / 10).toFixed(1);
-  const diff = (a, b) => { const d = Math.round((a - b) * 10) / 10; return (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d).toFixed(1); };
-  const fields = [['weight', '체중', 'kg', 'kg'], ['muscle', '골격근', 'kg', 'kg'], ['fat', '체지방', 'kg', 'kg'], ['fatPct', '체지방률', '%', '%p']];
-  const lines = [AUTO_SUMMARY_MARK_ + ' 서버가 시트 기록을 그대로 정리했어요(Claude 분석 아님).'];
-
-  const upTo = allInbody.filter(r => r.date && r.date <= date).sort((a, b) => a.date.localeCompare(b.date));
-  const valid = validInbody_(upTo);
-  const last = valid[valid.length - 1], prev = valid[valid.length - 2];
-  if(!last){
-    lines.push('인바디: 기록 없음');
-  } else {
-    lines.push(`인바디 ${md(last.date)}${prev ? ' (직전 ' + md(prev.date) + ' 대비)' : ''}: ` + fields.filter(f => has(last[f[0]]))
-      .map(f => `${f[1]} ${r1(last[f[0]])}${f[2]}` + (prev && has(prev[f[0]]) ? ` (${diff(Number(last[f[0]]), Number(prev[f[0]]))}${f[3]})` : '')).join(' · '));
-    const ma = computeInbodyMA7Compare_(allInbody, date);
-    if(ma){
-      lines.push(`최근 ${ma.currentCount}번 평균 (직전 ${ma.previousCount}번 평균 대비): ` + fields.filter(f => ma[f[0]])
-        .map(f => `${f[1]} ${r1(ma[f[0]].current)}${f[2]} (${diff(ma[f[0]].current, ma[f[0]].previous)}${f[3]})`).join(' · '));
-    } else {
-      lines.push('7번 평균 비교: 측정 8번 미만이라 없음');
-    }
-    const skipped = upTo.filter(r => isInbodyExcluded_(r) && r.date > last.date).map(r => md(r.date));
-    if(skipped.length) lines.push(`${skipped.join(', ')} 측정은 제외 확정이라 뺐어요.`);
-  }
-
-  const meals = allMeals.filter(m => m.date === date);
-  if(!meals.length){
-    lines.push(`식단 ${md(date)}: 기록 없음`);
-  } else {
-    const sum = (k, unit) => { const v = meals.map(m => dsNum_(m[k])).filter(x => x !== null); return v.length ? Math.round(v.reduce((s, x) => s + x, 0)).toLocaleString('en-US') + unit : '기록 없음'; };
-    const est = meals.some(m => m.estimated === true || m.estimated === 'TRUE' || m.estimated === 'true' || /추정/.test(String(m.note || '')));
-    lines.push(`식단 ${md(date)}${est ? ' (추정 포함)' : ''}: ${sum('calories', 'kcal')} · 단백질 ${sum('protein', 'g')} · 탄수 ${sum('carbs', 'g')}`);
-  }
-
-  const works = allWorkouts.filter(w => w.date === date);
-  lines.push(`운동 ${md(date)}: ` + (works.length ? works.map(w => {
-    const extra = [];
-    if(parseVolume_(w.volume) > 0) extra.push('볼륨 ' + Math.round(parseVolume_(w.volume)).toLocaleString('en-US') + 'kg');
-    if(dsNum_(w.durationMin) > 0) extra.push(dsNum_(w.durationMin) + '분');
-    if(dsNum_(w.distanceKm) > 0) extra.push(dsNum_(w.distanceKm) + 'km');
-    return (w.name || w.part || '운동') + (extra.length ? ' (' + extra.join(', ') + ')' : '');
-  }).join(' · ') : '기록 없음'));
-  return lines.join('\n\n');
-}
-
-
-
-
 /**
  * [2026-08-06 추가(7번)] MA7(직전 7건) vs 그 이전 7건 비교.
  * date 이하의 기록만 사용(미래 데이터 누수 방지), 날짜 오름차순 정렬 후 뒤에서 7개씩 슬라이스.
@@ -2682,7 +2542,7 @@ function checkAiAnalysisInbodyGap_(ss, data){
 function archiveReportBeforeOverwrite_(ss, metaKey, dateKey, typeLabel){
   const existing = getMeta_(ss, metaKey);
   if(!existing) return; // 처음 작성되는 경우 보관할 이전 값이 없음
-  if(String(existing).indexOf(AUTO_SUMMARY_MARK_) === 0) return; // 2026-12-26: 시트 값을 옮긴 자동 요약은 보관하지 않음
+  if(String(existing).indexOf('[자동 요약]') === 0) return; // 2026-12-26~27에 서버가 적던 자동 요약은 보관하지 않음
   const sh = getOrCreateSheet_(ss, SHEETS.reportHistory.name, SHEETS.reportHistory.cols);
   const values = sh.getDataRange().getValues();
   const lastRow = values.length > 1 ? values[values.length-1] : null;
@@ -3116,8 +2976,6 @@ function applyIncoming_(ss, data, opts){
     // [2026-09-14 추가] aiAnalysis 텍스트만 올라오고 그 날짜의 구조화 인바디 데이터가
     // 빠지는 사고 재발 방지용 확인. checkAiAnalysisInbodyGap_ 설명 참고.
     checkAiAnalysisInbodyGap_(ss, data);
-    // [2026-12-26] 채팅 ?push로 온 분석도 '올라옴'으로 기록 — 안 하면 자동 요약이 Claude 분석을 덮을 수 있다.
-    if(!(opts && opts.fromApp)) PropertiesService.getScriptProperties().setProperties({inboxAnalysisAt: new Date().toISOString(), inboxPendingCount: '0'});
   }
   if(data.comprehensiveReport){
     // [2026-09-18 추가, 6-A] 덮어쓰기 직전 값을 ReportHistory에 자동 보관.
@@ -3398,7 +3256,6 @@ function processInbox_(ss, opts){
           if(probs_.length) throw new Error('필수 칸 확인 실패 — ' + probs_.join(' / '));
           applyIncoming_(ss, data);
           notifyImmediate_(ss, data);
-          try{ recordInboxArrival_(data); }catch(arrErr){ Logger.log('수신 기록 실패(처리는 정상): ' + arrErr); } // 2026-10-13: 분석 누락 경고용
           f.moveTo(processedFolder);
           if(alerts_[id_]){
             if(alerts_[id_].f) sendTelegramMessage_(`✅ <b>인박스 파일 처리됨</b>\n파일: ${f.getName()}\n(앞서 실패로 알려 드린 파일이 이번에 정상 반영됐어요)`);
@@ -3893,8 +3750,6 @@ function doGet(e){
     dailyScores: rd_('daily', () => readSheet_(ss, SHEETS.dailyScore).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,30)),
     // [2026-11-07 추가] 주간 점수(최근 12주, 주 시작일 내림차순) — 앱은 표시만 한다.
     weeklyScores: rd_('weekly', () => readSheet_(ss, SHEETS.weeklyScore).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,12)),
-    // [2026-10-18 추가] 분석 이후 새 데이터가 들어왔는지(앱 분석 카드 표시용). 실패해도 null.
-    inboxStatus: getInboxStatus_(),
     // [2026-12-09c] 월 점검 숫자(실제 소비 칼로리·효과 분석)·밤별 수면 요약 — 앱은 표시만, 계산은 서버(월 점검 스킬도 같은 Meta 값을 읽음). 실패해도 null.
     insights: (() => { try{ return insInsights_(ss); }catch(iErr){ return null; } })(),
     // [2026-12-21b] 워치 마지막 수신 시각·집계 중단 날짜(대시보드 한 줄·걸음 평균용). 받은 적 없으면 null.
@@ -3986,7 +3841,6 @@ function checkInboxTrigger(){
   try{ hcStaleCheck_(ss, Date.now()); }catch(wsErr){ Logger.log('워치 수신 끊김 확인 실패: ' + wsErr); } // 2026-12-21b: 30분에 한 번
   try{ hcDaily_(ss, false); }catch(hcErr){ Logger.log('워치 비교표 갱신 실패: ' + hcErr); } // 2026-12-08a: 하루 1번(서울 4시 이후), 실패해도 인박스 처리와 무관
   try{ insDaily_(ss); }catch(insErr){ Logger.log('월 점검 숫자 계산 실패: ' + insErr); } // 2026-12-09c: 매월 20일 10시 이후 1번(실제 소비 칼로리·효과 분석 → Meta)
-  try{ checkAnalysisLag_(ss); }catch(lagErr){ Logger.log('분석 누락 검사 실패: ' + lagErr); } // 2026-10-13
   try{ inboxRunStatAdd_(ss, Date.now() - t0_); }catch(stErr){ Logger.log('실행 시간 기록 실패: ' + stErr); } // 2026-12-04c
 }
 
