@@ -487,4 +487,34 @@ const stepsA = await withApp('index.html', page => page.evaluate(() => {
 }));
 add('걸음 거리·칼로리 추정: 빈 칸만 ≈, 실측 14일 미만이면 —', [['≈3.5km', '≈175kcal'], ['4km', '200kcal'], ['—', '—']], stepsA);
 
+// ⑮ 2026-12-27a 워치 유산소 자동 등록(가짜 예시). 체중 70kg. 손계산:
+//  골프 90분 = 3.5×70×1.5 = 367.5 → 368(워치 adoptedKcal 700은 안 씀) / 걷기 60분 5km(5.0km/h) 등록 / 걷기 40분 2km(3.0km/h, 분당 75보) 속도 미달
+//  / 걷기 40분 2.5km(3.8km/h)·4,400보(분당 110) 등록 / 걷기 20분 1.5km 짧음 / 근력 60분 안 함 / 러닝머신 45분 3.02km(4.0km/h)는 시트의 3.00km와 차이 0.02 → 있음
+//  같은 3.00km 시트 줄은 워치 기록 하나에만 짝 → 두 번째 3.05km 러닝머신은 새로 적음. 시트에 5.00km가 있는 앱 삭제 표시 이름은 ' (2)'.
+const wRow = (id, hcType, kind, start, durationMin, distanceKm, steps, adoptedKcal) => ({ hcId: id, hcType, kind, date: '2027-01-05', start: `2027-01-05T${start}:00+09:00`, durationMin, distanceKm, steps, adoptedKcal, avgHR: 100 });
+const hwRows = [wRow('g', '32', 'golf', '08:00', 90, '', '', 700), wRow('w1', '79', 'cardio', '10:00', 60, 5, 6000, 250), wRow('slow', '79', 'cardio', '11:00', 40, 2, 3000, 100),
+  wRow('cad', '79', 'cardio', '12:00', 40, 2.5, 4400, 130), wRow('short', '79', 'cardio', '13:00', 20, 1.5, 2500, 60), wRow('st', '0', 'strength', '14:00', 60, '', '', 300),
+  wRow('t1', '57', 'cardio', '15:00', 45, 3.02, 4000, 150), wRow('t2', '57', 'cardio', '18:00', 45, 3.05, 4100, 151)];
+const exW = [{ date: '2027-01-05', name: '러닝머신 3.00km', part: '유산소', durationMin: 45, distanceKm: 3 }];
+const del = { 'k:2027-01-05|걷기 5.00km': '2027-01-05T00:00:00Z' };
+const ap = gas.hcAutoPlan_(hwRows, exW, {}, () => 70, del, '2027-01-05T12:00:00Z');
+add('자동 등록: 대상·이름·칼로리', [['골프 연습', 368, null], ['걷기 5.00km (2)', 250, null], ['걷기 2.50km', 130, null], ['러닝머신 3.05km', 151, 4100]],
+  ap.inserts.map(r => [r.name, r.calories, r.treadmillSteps]));
+add('자동 등록: note에 hcId·구분 유산소', [true, '유산소'], [ap.inserts[1].note.indexOf('hcId w1') !== -1, ap.inserts[1].part]);
+const ap2 = gas.hcAutoPlan_(hwRows, exW.concat(ap.inserts), ap.claims, () => 70, del, '2027-01-05T13:00:00Z');
+add('자동 등록: 다시 받아도 0건(앱에서 지운 것도 다시 안 만듦)', [0, 0], [ap2.inserts.length, gas.hcAutoPlan_(hwRows, [], ap.claims, () => 70, del, 'x').inserts.length]);
+add('자동 등록: 거리 없으면 시간 차 7분 이내만 같은 운동', [true, false], [gas.hcSameSession_({ durationMin: 90 }, { durationMin: 97 }), gas.hcSameSession_({ durationMin: 90 }, { durationMin: 98 })]);
+
+// 나중에 올린 캡처(다른 이름, 3.00 ↔ 3.02km)는 자동 등록 줄의 이름을 바꿔 덮고, 옛 이름은 삭제 표시 — 가짜 시트
+const adG = loadGas('gas/Code.gs', { Utilities: { formatDate: d => d.toISOString().slice(0, 10) }, Session: { getScriptTimeZone: () => 'Asia/Seoul' },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: () => JSON.stringify({ t1: ['2027-01-05', '러닝머신 3.02km'] }), setProperty: (k, v) => { adReg = v; } }) } });
+let adReg = '', adName = '', adDel = '';
+adG.getOrCreateSheet_ = () => ({ getDataRange: () => ({ getValues: () => [['date', 'name', 'part', 'calories', 'note', 'distanceKm', 'durationMin', 'avgHR', 'treadmillSteps'],
+  ['2027-01-05', '러닝머신 3.02km', '유산소', 150, '워치 자동 등록 · 15:00 시작 · hcId t1', 3.02, 45, 100, 4000]] }), getRange: () => ({ setValue: v => { adName = v; } }) });
+adG.getMeta_ = () => ''; adG.setMeta_ = (ss, k, v) => { adDel = v; };
+const adOut = adG.hcAdoptAuto_({}, [{ date: '2027-01-05', name: '인클라인 트레드밀 3.00km', part: '유산소', calories: 181, distanceKm: 3 }]);
+add('자동 등록 뒤 캡처: 같은 줄 이름 바꿈·빠진 칸은 워치 값·옛 이름 삭제 표시',
+  ['인클라인 트레드밀 3.00km', 181, 4000, true, true],
+  [adName, adOut[0].calories, adOut[0].treadmillSteps, adDel.indexOf('k:2027-01-05|러닝머신 3.02km') !== -1, adReg.indexOf('인클라인') !== -1]);
+
 report(results);
