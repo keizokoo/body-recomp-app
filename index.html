@@ -684,7 +684,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-27-k (Claude 분석 카드·누락 알림 삭제. 짝: Code.gs 2026-12-27b)';
+const APP_BUILD_VERSION = '2026-12-27-l (앱 허브 삭제. 짝: Code.gs 2026-12-27b)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -2014,6 +2014,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-l','설정의 \"내 앱 허브\" 칸과 허브 화면을 없앴어요(정희님 요청).'],
   ['2026-12-27-k','Claude 분석 카드와 설정의 "Claude 분석 붙여넣기"를 없앴고, 분석 갱신 누락 알림·"[자동 요약]"도 껐어요. 식단·운동·인바디 기록은 그대로예요. 서버 Code.gs 2026-12-27b.'],
   ['2026-12-27-j','전체 화면 정리: 홈은 오늘 할 것·몸 상태·먹기·점수만, 점검 내용과 Claude 분석은 변화 → 목표·점검으로, 기록은 하루 두 줄(누르면 상세·수정·삭제), 추적관리·설정은 접기, 그래프의 겹치는 표·설명 삭제와 마지막 날짜 잘림 수정, 옛 안내글 정리. 기록 데이터는 그대로예요'],
   ['2026-12-27-i','화면을 덜어냈어요. 목표·점검은 목표 현황 카드 하나, 운동은 턱걸이·매달리기를 "＋ 오늘 기록" 창 하나로 합치고 겹치던 카드(운동 요약·트레드밀 이력 등)는 뺐어요. 기록은 그대로예요'],
@@ -6326,11 +6327,6 @@ function renderSettings(){
       <p class="p-dim" style="font-size:12px; margin-bottom:6px;">화면이 멈추거나 버튼이 안 먹을 때 원인이 여기에 남아요. 문의할 때 복사해서 붙여 주세요.</p>
       <div style="max-height:150px; overflow:auto; font-size:12px; color:var(--text-dim);">${window.AppErrLog ? window.AppErrLog.html() : ''}</div>
       <div style="display:flex; gap:6px; margin-top:8px;"><button class="btn btn-ghost" style="flex:1;" onclick="copyErrLog_()">📋 복사</button><button class="btn btn-ghost" style="flex:1;" onclick="clearErrLog_()">지우기</button></div>
-    </section>
-    <section class="card">
-      <div class="section-label good">${secNum('06b2')}내 앱 허브</div>
-      <p class="p-dim" style="font-size:12px; margin-bottom:6px;">5개 앱(바디·마이라이프·머니트레일·여행경비·업무 대시보드) 바로가기를 한 화면에서.</p>
-      <a class="btn btn-ghost" style="display:inline-block;" href="./hub.html" target="_blank">🧭 허브 열기</a>
     </section>
     <section class="card">
       <div class="section-label good">${secNum('06c')}앱 버전</div>

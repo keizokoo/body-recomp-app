@@ -1,6 +1,6 @@
 // 바디 리컴포지션 PWA 서비스 워커 — 온라인이면 항상 최신(2026-07-25부터 네트워크 우선), 인터넷이 안 될 때만 저장본.
-const CACHE_NAME = 'bodyrecomp-cache-v45'; // 배포할 때마다 숫자를 올린다
-const APP_SHELL = ['./', './index.html', './hub.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = 'bodyrecomp-cache-v46'; // 배포할 때마다 숫자를 올린다
+const APP_SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 // ── 아래는 세 앱(마이라이프·바디·머니트레일) 공통 본문(2026-12-04 통일, 앱3종 2차점검 A-2·C-4). 고칠 땐 세 앱을 같이 고친다.
 // ① 같은 출처 GET만 다룸 — 구글(Apps Script·드라이브)·폰트 등 다른 사이트와 /api/ 중계는 손대지 않음
