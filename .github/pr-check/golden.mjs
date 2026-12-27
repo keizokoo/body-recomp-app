@@ -517,4 +517,20 @@ add('자동 등록 뒤 캡처: 같은 줄 이름 바꿈·빠진 칸은 워치 �
   ['인클라인 트레드밀 3.00km', 181, 4000, true, true],
   [adName, adOut[0].calories, adOut[0].treadmillSteps, adDel.indexOf('k:2027-01-05|러닝머신 3.02km') !== -1, adReg.indexOf('인클라인') !== -1]);
 
+// ⑯ 2026-12-27-f 보조 자극(가짜 예시). 미는 종목→삼두, 당기는 종목→이두. 레그 프레스·플라이·오버헤드·슬로우 스쿼트는 아님.
+const assist = await withApp('index.html', page => page.evaluate(() => {
+  const ex = (name, part) => ({ name, part, sets: [{ weight: 10, reps: 10 }] });
+  const day = (date, list, extra) => Object.assign({ date, name: '근력', part: '상체', exercises: list }, extra || {});
+  const pick = (ws, asOf) => computeBodyPartRecovery(ws, asOf).filter(x => x.part === '삼두' || x.part === '이두').map(x => [x.part, x.daysElapsed, x.assist]);
+  state.workouts = [];
+  const a = pick([day('2027-01-05', [ex('랫 풀 다운', '등'), ex('바벨 플랫 벤치 프레스', '가슴')])], '2027-01-05');
+  const b = pick([day('2027-01-05', [ex('머신 레그 프레스', '하체'), ex('머신 리버스 플라이', '어깨'), ex('오버헤드 프레스', '어깨'), ex('슬로우 스쿼트', '하체')])], '2027-01-05');
+  const c = pick([day('2027-01-05', [ex('케이블 트라이셉 푸시다운', '삼두'), ex('푸시업', '가슴')])], '2027-01-05');
+  state.workouts = [day('2027-01-07', [ex('친업', '등')], { part: '보조운동' })];
+  const d = pick(statWorkouts_(), '2027-01-07');
+  return [a, b, c, d];
+}));
+add('보조 자극: 벤치·랫 풀 다운 → 삼두·이두 오늘(보조) / 제외 종목 / 직접 자극 우선 / 보조운동 턱걸이 → 이두',
+  [[['이두', 0, true], ['삼두', 0, true]], [['이두', null, false], ['삼두', null, false]], [['이두', null, false], ['삼두', 0, false]], [['이두', 0, true], ['삼두', null, false]]], assist);
+
 report(results);

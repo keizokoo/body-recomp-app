@@ -662,7 +662,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-27-e (근력 A·B를 전신 루틴으로 교체. 짝: Code.gs 2026-12-27a)';
+const APP_BUILD_VERSION = '2026-12-27-f (보조 자극 반영: 미는 종목→삼두, 당기는 종목→이두. 짝: Code.gs 2026-12-27a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1558,22 +1558,42 @@ function recommendTodayParts(recovery){
   return eligible.slice(0,2).map(r=>r.part);
 }
 
+// 2026-12-27-f: 보조 자극 — 미는 종목은 삼두, 당기는 종목은 이두도 쓴다. 회복 상태 표시에만 쓰고 주간 점수·근력 횟수·볼륨·시트에는 넣지 않는다.
+// 종목명(띄어쓰기 무시)만 보고 메모(note)는 읽지 않는다. 레그 프레스·플라이·오버헤드류는 제외, 어깨는 보조 자극으로 치지 않는다.
+// 턱걸이 기록은 part='보조운동'으로 저장돼 통계에서 빠지므로, 여기서만 원본(state.workouts)에서 함께 본다.
+function assistPartsForEntry_(w){
+  const out = new Set();
+  [w.name, ...(Array.isArray(w.exercises) ? w.exercises : []).map(e => e && e.name)].forEach(raw => {
+    String(raw||'').split(/[\/,+·]/).forEach(one => {
+      const n = one.replace(/\s+/g,'');
+      if(!n || /레그프레스|플라이|오버헤드/.test(n)) return;
+      if(/벤치프레스|체스트프레스|인클라인(?!.*(레그|숄더)).*프레스|푸[시쉬]업|딥스/.test(n)) out.add('삼두');
+      if(/랫풀다운|풀업|친업|턱걸이|로우/.test(n.replace(/슬로우|팔로우|플로우|로우바|로우풀리/g,''))) out.add('이두');
+    });
+  });
+  return [...out];
+}
 function computeBodyPartRecovery(workouts, asOfDate, strictBefore){
   const asOfISO = asOfDate || todayISO();
   const asOf = new Date(asOfISO+'T00:00:00');
+  const list = [...workouts.filter(w => !isAuxEntry_(w)), ...((state && state.workouts) || []).filter(isAuxEntry_)]
+    .filter(w => strictBefore ? w.date < asOfISO : w.date <= asOfISO).sort((a,b)=>a.date.localeCompare(b.date));
   return BODY_PARTS.map(part => {
-    let lastDate = null;
-    [...workouts].filter(w => strictBefore ? w.date < asOfISO : w.date <= asOfISO).sort((a,b)=>a.date.localeCompare(b.date)).forEach(w => {
-      if(inferPartsForEntry(w).includes(part)) lastDate = w.date;
+    let lastDate = null, lastName = '', assist = false; // assist = 마지막 자극이 보조 자극뿐
+    list.forEach(w => {
+      const main = inferPartsForEntry(w).includes(part);
+      if(!main && !assistPartsForEntry_(w).includes(part)) return;
+      if(w.date === lastDate && !main) return; // 같은 날 직접 자극이 있으면 '보조'가 아니다
+      lastDate = w.date; lastName = w.name || ''; assist = !main;
     });
-    if(!lastDate) return {part, lastDate:null, daysElapsed:null, status:'unknown', label:'기록 없음'};
+    if(!lastDate) return {part, lastDate:null, lastName, assist, daysElapsed:null, status:'unknown', label:'기록 없음'};
     const daysElapsed = Math.round((asOf - new Date(lastDate+'T00:00:00')) / 86400000);
     let status, label;
     if(daysElapsed < 2){ status='resting'; label='회복 중'; }
     else if(daysElapsed < 3){ status='ready'; label='회복 거의 완료'; }
     else if(daysElapsed <= 10){ status='recovered'; label='완전 회복'; }
     else { status='overdue'; label='장기 미자극'; }
-    return {part, lastDate, daysElapsed, status, label};
+    return {part, lastDate, lastName, assist, daysElapsed, status, label};
   });
 }
 
@@ -2026,6 +2046,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-27-f','부위별 회복에 보조 자극을 반영했어요. 벤치·체스트·인클라인 프레스·푸시업·딥스는 삼두, 랫 풀다운·로우·풀업·턱걸이는 이두로도 보고 "보조"라고 표시해요. 홈 첫 줄의 "N일 쉼"은 하체·등·가슴만 보여요. 점수·근력 횟수·볼륨은 그대로예요.'],
   ['2026-12-27-e','근력 A·B를 둘 다 전신(하체·등·가슴) 루틴으로 바꿨어요. 직전 근력에 벤치프레스가 있으면 B, 그 밖엔 A를 추천하고, 운동 탭 추천 아래에 종목·세트·중량이 보여요.'],
   ['2026-12-27-d','워치(헬스 커넥트)에 30분 이상 또는 3km 이상 유산소·골프가 들어오면 서버가 바로 운동 기록에 적고 텔레그램으로 한 줄 알려요(걷기·러닝머신은 시속 4.0km 또는 분당 100보 이상). 12/27 기록부터, 근력은 제외. 나중에 캡처를 올려도 같은 줄을 덮어써요(Code.gs 2026-12-27a와 짝).'],
   ['2026-12-27-c','걸음 표에서 11월부터 비어 있던 거리·칼로리를 걸음수로 추정해 ≈로 보여 드려요(기존 실측 값은 그대로).'],
@@ -5462,7 +5483,7 @@ function renderWorkoutTab(){
         const barHtml = segs.length
           ? `<div class="sl-sbar">${segs.map(p => `<i style="width:${pct(p)}%; background:${BODY_PART_COLOR[p]}"></i>`).join('')}</div><div class="sl-cap2">최근 21일 볼륨 비중 · ${segs.map(p => `<span style="color:${BODY_PART_COLOR[p]}">${p} ${pct(p)}%</span>`).join(' · ')}</div>`
           : `<div class="sl-cap2" style="margin-top:8px;">최근 21일 볼륨 기록 없음</div>`;
-        const rowsT = recovery.map(r => `<tr><td style="text-align:left; font-family:var(--font-body);">${partDot(r.part)} ${r.part}</td><td style="text-align:left; font-family:var(--font-body);">${r.label}</td><td>${r.daysElapsed===null ? '기록 없음' : r.daysElapsed===0 ? '오늘' : r.daysElapsed+'일 전'}</td><td>${pct(r.part)}%</td></tr>`).join('');
+        const rowsT = recovery.map(r => `<tr><td style="text-align:left; font-family:var(--font-body);">${partDot(r.part)} ${r.part}</td><td style="text-align:left; font-family:var(--font-body);">${r.label}${r.assist?' · 보조':''}</td><td>${r.daysElapsed===null ? '기록 없음' : r.daysElapsed===0 ? '오늘' : r.daysElapsed+'일 전'}</td><td>${pct(r.part)}%</td></tr>`).join('');
         return `<div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap;"><b style="font-size:14px;">${sumTxt}</b><span class="dim" style="font-size:12px;">${oldest ? '가장 오래: '+oldest+' '+maxD+'일' : ''}</span></div>
         ${uxBodyMap_(recovery, workouts)}
         ${barHtml}
@@ -5963,7 +5984,7 @@ function uxToday_(){
   let strength = '운동 기록 없음', oldest = null, n = 0;
   if(ws.length){
     n = flexWeekStats_(ws, getWeekDates(isoWeekKey(today))).strength;
-    const known = computeBodyPartRecovery(ws).filter(x=>x.daysElapsed!==null).sort((a,b)=>b.daysElapsed-a.daysElapsed);
+    const known = computeBodyPartRecovery(ws).filter(x=>x.daysElapsed!==null && ['하체','등','가슴'].includes(x.part)) /* 2026-12-27-f: 팔·어깨는 '쉼' 대상 아님 */.sort((a,b)=>b.daysElapsed-a.daysElapsed);
     oldest = known[0] || null;
     const left = Math.round((FLEX_STRENGTH_TARGET_ - n)*10)/10;
     strength = (left>0 ? `근력 ${left}회 남음` : `이번 주 근력 ${n}회 ✓`) + (oldest && oldest.daysElapsed>=3 ? ` · ${oldest.part} ${oldest.daysElapsed}일 쉼` : '');
@@ -5986,7 +6007,7 @@ function uxSheet_(kind){
   if(kind==='strength'){
     const ws = statWorkouts_();
     body = `<b>이번 주 근력 ${t.n} / ${FLEX_STRENGTH_TARGET_}회</b>` + (ws.length
-      ? computeBodyPartRecovery(ws).map(x=>line(`${x.part} <span class="dim">${x.label}</span>`, x.daysElapsed===null?'—':`${x.daysElapsed}일 전`)).join('')
+      ? computeBodyPartRecovery(ws).map(x=>line(`${x.part} <span class="dim">${x.label}${x.assist?' · 보조':''}</span>`, x.daysElapsed===null?'—':`${x.daysElapsed}일 전`)).join('')
         + `<p class="p-dim" style="margin:10px 0 0;">${esc(nextFlexSession_(ws).text)}</p>`
       : '<p class="p-dim">아직 운동 기록이 없어요.</p>');
   } else {
@@ -6038,10 +6059,9 @@ function uxPickPart_(p){ uxPart_ = uxPart_===p ? '' : p; render(); }
 function uxBodyMap_(recovery, workouts){
   const by = Object.fromEntries(recovery.map(x=>[x.part,x]));
   const half = h => h + `<g transform="translate(120 0) scale(-1 1)">${h}</g>`;
-  const fig = (set, x, label) => `<g transform="translate(${x} 0)">${half(`<path class="base" d="${UX_BASE_}"/>`)}${Object.entries(set).map(([n,ds])=>`<g data-part="${n}" class="${uxPart_===n?'sel':''}" fill="${UX_STATUS_COLOR_[by[n].status]}" onclick="uxPickPart_('${n}')" aria-label="${n} ${by[n].label}">${half(ds.map(d=>`<path d="${d}"/>`).join(''))}</g>`).join('')}<text x="60" y="274" text-anchor="middle">${label}</text></g>`;
-  const lastName = n => { const w = [...workouts].filter(w=>inferPartsForEntry(w).includes(n)).sort((a,b)=>b.date.localeCompare(a.date))[0]; return w ? `${w.date.slice(5).replace('-','/')} · ${w.name||''}` : '기록 없음'; };
+  const fig = (set, x, label) => `<g transform="translate(${x} 0)">${half(`<path class="base" d="${UX_BASE_}"/>`)}${Object.entries(set).map(([n,ds])=>`<g data-part="${n}" class="${uxPart_===n?'sel':''}" fill="${UX_STATUS_COLOR_[by[n].status]}" onclick="uxPickPart_('${n}')" aria-label="${n} ${by[n].label}${by[n].assist?' 보조':''}">${half(ds.map(d=>`<path d="${d}"/>`).join(''))}</g>`).join('')}<text x="60" y="274" text-anchor="middle">${label}</text></g>`;
   return `<svg class="ux-body" viewBox="0 0 260 278" role="img" aria-label="부위별 회복 상태 그림">${fig(UX_FRONT_,0,'앞')}${fig(UX_BACK_,140,'뒤')}</svg>
-    <div class="ux-parts">${recovery.map(x=>`<button type="button" onclick="uxPickPart_('${x.part}')" aria-pressed="${uxPart_===x.part}"><i style="background:${UX_STATUS_COLOR_[x.status]}"></i><span>${x.part} <span class="dim" style="font-size:12px;">${x.label}</span></span><span>${x.daysElapsed===null?'—':x.daysElapsed+'일 전'}</span></button>${uxPart_===x.part?`<p class="p-dim" style="margin:0 0 8px 18px; font-size:12px;">마지막 운동: ${esc(lastName(x.part))}</p>`:''}`).join('')}</div>`;
+    <div class="ux-parts">${recovery.map(x=>`<button type="button" onclick="uxPickPart_('${x.part}')" aria-pressed="${uxPart_===x.part}"><i style="background:${UX_STATUS_COLOR_[x.status]}"></i><span>${x.part} <span class="dim" style="font-size:12px;">${x.label}${x.assist?' · 보조':''}</span></span><span>${x.daysElapsed===null?'—':x.daysElapsed+'일 전'}</span></button>${uxPart_===x.part?`<p class="p-dim" style="margin:0 0 8px 18px; font-size:12px;">마지막 운동: ${esc(x.lastDate ? x.lastDate.slice(5).replace('-','/')+' · '+x.lastName : '기록 없음')}</p>`:''}`).join('')}</div>`;
 }
 // 2026-11-07 개편: 대시보드 "이번 주 목표" 카드. 칼로리는 하루가 아니라 이번 주(월~일) 평균 목표(2,050, 1,900~2,200)로 보고,
 // 오늘 포함 남은 날 하루 평균을 알려준다. 기초대사·운동 보정·탄수 등급은 쓰지 않는다. 단백질은 오늘 목표(proteinRuleFor_ — 2026-12-21부터 140~160g, 점수 체크 140g↑).
