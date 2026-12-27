@@ -477,4 +477,14 @@ add('서버: 제외보다 늦은 되돌리기는 반영, 이른 것은 무시', 
   add('데이터 2분 전에 온 Claude 분석은 덮지 않음', [null, 0], [c.meta.aiAnalysis || null, c.sent.length]);
 }
 
+// ⑭ 2026-12-27-c 걸음 거리·칼로리 추정(가짜 예시). 14일 모두 10,000보에 7.0km·350kcal, 그중 하루만 9.0km → 중앙값은 7.0/350.
+//    손계산: 5,000보 → 3.5km·175kcal. 실측 값이 있는 칸은 그대로. 실측 13일이면 추정 안 함.
+const stepsA = await withApp('index.html', page => page.evaluate(() => {
+  const rows = Array.from({ length: 14 }, (_, i) => ({ date: '2027-01-' + String(i + 1).padStart(2, '0'), steps: 10000, km: i === 0 ? 9 : 7, kcal: 350 }));
+  const txt = v => v.replace(/<[^>]+>/g, '');
+  const show = (rec, rows) => { const r = stepDistKcal_(rec, stepRates_(rows)); return [txt(r.km), txt(r.kcal)]; };
+  return [show({ steps: 5000 }, rows), show({ steps: 5000, km: 4, kcal: 200 }, rows), show({ steps: 5000 }, rows.slice(1))];
+}));
+add('걸음 거리·칼로리 추정: 빈 칸만 ≈, 실측 14일 미만이면 —', [['≈3.5km', '≈175kcal'], ['4km', '200kcal'], ['—', '—']], stepsA);
+
 report(results);
