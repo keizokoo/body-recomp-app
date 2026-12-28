@@ -511,4 +511,25 @@ gu.applyIncoming_({}, upData);
 gu.applyIncoming_({}, { aiAnalysis: '체중 71.0kg 골격근량 33.0kg', aiAnalysisDate: '2027-01-06' });
 add('aiAnalysis 없는 업로드 정상 반영 · 분석 관련 알림 0건', [0, [1, 1, 1], 0], [upValid, upSheets, upMsgs.length]);
 
+// ⑱ 2026-12-28a 일시정지한 걷기(12/28 사례 모양의 예시): 워치 82.2분·3.749km·4,228보(2.7km/h·분당 51보).
+//  폰이 11:09:44부터 1분에 114보씩 37분(4,218보, ±10% 안) → 걸은 시간 37분+앞 4초 없음 = 37.0분, 6.1km/h → 등록.
+//  12/27 러닝머신 모양: 40.2분·4km·워치 713보(걸음당 5.6m) + 폰 757보/8분 → 추정 안 씀, 전체 시간 6.0km/h로 등록.
+const phone = 'com.android.healthconnect.phone.fake';
+const mins = (from, n, c) => Array.from({ length: n }, (_, i) => { const a = Date.parse(from) + i * 60000; return { count: c, start_time: new Date(a).toISOString(), end_time: new Date(a + 60000).toISOString(), metadata: { data_origin: phone } }; });
+const pp = gas.hcParse_({ timestamp: '2027-01-05T13:00:00+09:00', steps: mins('2027-01-05T11:09:44+09:00', 37, 114).concat(mins('2027-01-05T15:00:00+09:00', 8, 95)) }, 'x');
+const paused = { hcId: 'p1', hcType: '79', kind: 'cardio', date: '2027-01-05', start: '2027-01-05T11:09:40+09:00', end: '2027-01-05T12:31:53+09:00', durationMin: 82.2, distanceKm: 3.749, steps: 4228, avgHR: 103, adoptedKcal: 273 };
+const mill = { hcId: 'm1', hcType: '57', kind: 'cardio', date: '2027-01-05', start: '2027-01-05T14:50:00+09:00', end: '2027-01-05T15:30:12+09:00', durationMin: 40.2, distanceKm: 4, steps: 713, avgHR: 124, adoptedKcal: 228 };
+add('폰 걸음: 하루 걸음엔 안 넣고 따로 모음', [0, 45], [pp.steps.length, Object.keys(pp.stepMin['2027-01-05']).length]);
+const am = gas.hcActiveMin_(paused, pp.stepMin);
+add('걸은 시간 추정: 일시정지 걷기 37분 / 러닝머신(보폭 이상)·폰 기록 없음은 안 씀', [37, null, null], [am, gas.hcActiveMin_(mill, pp.stepMin), gas.hcActiveMin_(paused, {})]);
+const pl = gas.hcAutoPlan_([Object.assign({}, paused, { activeMin: am }), mill], [], {}, () => 70, {}, 'x');
+add('일시정지 걷기·러닝머신 등록(시간 = 걸은 시간)', [['걷기 3.75km', 37], ['러닝머신 4.00km', 40.2]], pl.inserts.map(r => [r.name, r.durationMin]));
+const manual = [{ date: '2027-01-05', name: '걷기 3.74km', part: '유산소', distanceKm: 3.74, durationMin: 38.07, note: '수동 · hcId p1' }];
+const run = (ex, act) => { const r = gas.hcAutoPlan_([Object.assign({}, paused, act ? { activeMin: am } : {})], ex, {}, () => 70, {}, 'x'); return [r.inserts.length, r.holds.length]; };
+add('수동 등록한 건(note에 hcId)은 중복·보류 없음 / 추정 못 하면 등록 않고 보류', [[0, 0], [0, 0], [0, 1]], [run(manual, true), run(manual, false), run([], false)]);
+const holdProp = {};
+const hg = loadGas('gas/Code.gs', { PropertiesService: { getScriptProperties: () => ({ getProperty: k => holdProp[k] || null, setProperty: (k, v) => { holdProp[k] = v; } }) } });
+hg.dsDateMinus_ = () => '2026-12-22';
+add('판정 보류 알림은 1번', [1, 0], [hg.hcAutoHoldNew_([paused], '2027-01-05').length, hg.hcAutoHoldNew_([paused], '2027-01-05').length]);
+
 report(results);

@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-27c'; // [2026-12-27c] 분석 글 속 수치로 보내던 '인바디 수치 확인 필요' 알림 삭제(앱 2026-12-27-m과 짝)
+const CODE_VERSION_ = '2026-12-28a'; // [2026-12-28a] 워치 걷기 일시정지: 폰 1분 걸음 기록으로 걸은 시간을 추정해 판정·시간·칼로리에 씀, 3km 이상인데 속도 미달이면 '판정 보류' 텔레그램 1번(앱 2026-12-28-a와 짝)
+// 이전: const CODE_VERSION_ = '2026-12-27c'; // [2026-12-27c] 분석 글 속 수치로 보내던 '인바디 수치 확인 필요' 알림 삭제(앱 2026-12-27-m과 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27b'; // [2026-12-27b] Claude 분석 갱신 누락 알림·자동 요약 삭제(앱 2026-12-27-k와 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27a'; // [2026-12-27a] 워치 유산소 자동 등록: 12/27부터 HC_Workouts의 인정 유산소·골프를 Workouts에 바로 적고 텔레그램 한 줄(hcRegisterCardio_), 나중에 올린 채팅 기록은 같은 줄을 덮음(hcAdoptAuto_). 앱 2026-12-27-d와 짝.
 // 이전: const CODE_VERSION_ = '2026-12-26a'; // [2026-12-26a] 분석 누락 시 경고 대신 '[자동 요약]'을 aiAnalysis에 저장(저장 실패 때만 경고, 앱 2026-12-26-a와 짝).
@@ -3445,7 +3446,7 @@ function handleBrief_(ss, e){
  */
 const BACKUP_FOLDER_NAME_ = '바디리컴포지션 서버 백업';
 const BACKUP_KEEP_DAYS_ = 30;
-const BACKUP_SKIP_SHEETS_ = ['DailyScore', 'WeeklyScore', 'ReportHistory', 'HC_Compare']; // HC_Compare는 하루 1번 다시 만드는 비교표(2026-12-08a)
+const BACKUP_SKIP_SHEETS_ = ['DailyScore', 'WeeklyScore', 'ReportHistory', 'HC_Compare', 'HC_StepMin']; // HC_Compare는 하루 1번 다시 만드는 비교표(2026-12-08a)
 const BACKUP_FILE_RE_ = /^body-backup-(\d{4}-\d{2}-\d{2})\.json$/;
 function backupFolder_(){
   const props = PropertiesService.getScriptProperties();
@@ -3850,6 +3851,7 @@ const HC_SHEETS_ = {
   sleep:    {name:'Sleep',       key:'hcId', cols:['date','sleepMin','lightMin','deepMin','remMin','awakeMin','stages','minHR','start','end','hcId','source','receivedAt']},
   vitals:   {name:'Vitals',      key:'date', cols:['date','vo2max','source','receivedAt']},
   hr:       {name:'HC_HR',       key:'date', cols:['date','minutes','updatedAt']},
+  stepMin:  {name:'HC_StepMin',  key:'date', cols:['date','minutes','updatedAt']}, // 2026-12-28a: 폰이 센 1분 안팎 걸음 {"시작 초(서울 0시부터)":[길이 초, 걸음]} — 일시정지한 걷기의 걸은 시간 추정용, 35일 보관
   other:    {name:'HC_Other',    key:'hcId', cols:['date','type','name','time','end','value','unit','detail','hcId','source','receivedAt']}, // 2026-12-08d: 위에서 정리하지 않는 종류 전부(총 칼로리·체중·체지방·기초대사·산소 포화도·거리, 앞으로 새로 켜는 종류도) — 저장만, 비교·점수엔 안 씀 // minutes = {"분(0~1439)":[평균,최저]} 서울 시각 기준, 35일 보관
 };
 const HC_TEXT_COLS_ = ['date','start','end','receivedAt','updatedAt','hcId','hcType','source','time','type'];
@@ -3896,6 +3898,44 @@ function hcNum_(v){ if(v === null || v === undefined || v === '') return null; c
 function hcR1_(n){ return n === null ? null : Math.round(n * 10) / 10; }
 function hcOrigin_(r){ return (r && r.metadata && r.metadata.data_origin) || ''; }
 const HC_SAMSUNG_ORIGIN_ = 'com.sec.android.app.shealth';
+/* [2026-12-28a] 일시정지한 걷기의 걸은 시간 추정. 워치 운동 기록엔 일시정지 구간이 없고 duration = 시작~종료라, 폰이 센 1분 안팎 걸음 기록을 씀.
+ * 대조(12/26 쉼 없는 걷기 58.7분 = 58.7분, 12/28 일시정지 걷기 37.2분 ↔ 삼성 헬스 38:04). */
+const HC_PHONE_STEPS_ORIGIN_ = 'com.android.healthconnect.phone', HC_PHONE_MAX_SEC_ = 300;
+const HC_PHONE_MIN_SPM_ = 20, HC_ACTIVE_STEP_GAP_ = 0.1, HC_ACTIVE_PAUSE_MIN_ = 5;
+/** (순수) days = {날짜: {시작 초: [길이 초, 걸음]}} → 구간 안에서 걸은 분·걸음 (분당 20보 미만 조각은 뺌) */
+function hcActiveWalk_(days, startMs, endMs){
+  let ms = 0, steps = 0;
+  Object.keys(days).forEach(dt => {
+    const base = hcMs_(dt + 'T00:00:00Z') - HC_KST_MS_;
+    Object.keys(days[dt]).forEach(sec => {
+      const len = days[dt][sec][0] * 1000, n = days[dt][sec][1], a = base + Number(sec) * 1000;
+      const ov = Math.min(a + len, endMs) - Math.max(a, startMs);
+      if(ov <= 0 || len <= 0 || n / (len / 60000) < HC_PHONE_MIN_SPM_) return;
+      ms += ov; steps += n * ov / len;
+    });
+  });
+  return {minutes: ms / 60000, steps: steps};
+}
+/**
+ * (순수) 믿을 수 있을 때만 걸은 시간(분)을 돌려줌, 아니면 null(워치 전체 시간 그대로).
+ * 조건: 걷기·러닝머신 / 폰 걸음 합이 워치 운동 걸음과 ±10% / 워치 걸음당 거리 0.4~1.3m(12/27 러닝머신처럼 손목 걸음이 빠지면 5m대)
+ * / 걸은 동안 분당 60~180보·시속 8km 이하 / 쉰 시간이 5분 이상이거나 전체 시간으로는 속도 미달일 때만.
+ */
+function hcActiveMin_(h, days){
+  const ty = String(h.hcType), dur = hcNum_(h.durationMin), km = hcNum_(h.distanceKm), steps = hcNum_(h.steps);
+  if((ty !== '79' && ty !== '57') || !dur || !km || !steps) return null;
+  const a = hcMs_(h.start), b = hcMs_(h.end); if(a === null || b === null) return null;
+  const w = hcActiveWalk_(days || {}, a, b);
+  if(!(w.minutes > 0) || Math.abs(w.steps - steps) / steps > HC_ACTIVE_STEP_GAP_) return null;
+  const stride = km * 1000 / steps, spm = w.steps / w.minutes, kmh = km / (w.minutes / 60);
+  if(stride < 0.4 || stride > 1.3 || spm < 60 || spm > 180 || kmh > 8 || w.minutes > dur) return null;
+  if(dur - w.minutes < HC_ACTIVE_PAUSE_MIN_ && hcWalkPass_(dur, km, steps)) return null;
+  return hcR1_(w.minutes);
+}
+function hcWalkPass_(min, km, steps){
+  const speed = km ? Math.round(km / (min / 60) * 10) / 10 : 0;
+  return speed >= CARDIO_WALK_MIN_KMH_ || (!!steps && steps / min >= CARDIO_WALK_MIN_SPM_);
+}
 /** 하루 걸음 출처 순위(2026-12-09): 삼성 헬스 하루 기록 2 > 다른 앱 하루 기록 1 > 헬스 커넥트 하루 합계(겹침 포함) 0 */
 function hcStepsRank_(src){ return src === HC_SAMSUNG_ORIGIN_ ? 2 : (src && src !== 'healthconnect' ? 1 : 0); }
 function hcTypeInfo_(type){
@@ -3930,7 +3970,7 @@ function hcParseOther_(d, receivedIso, winStart){
  *  2026-12-09: 해상도 '전체'(원시 기록)면 앱이 적은 '하루 기록'(자정 시작·23~24시간)만 쓰고 1분 기록은 건너뜀 — 삼성 헬스는 화면 숫자를 하루 기록 1개로 적고,
  *  폰 자체 걸음(헬스 커넥트)도 따로 적어서 둘을 더한 헬스 커넥트 합계가 화면보다 큼. 같은 날은 삼성 헬스 하루 기록 > 다른 앱 하루 기록 > 하루 합계(해상도 '일일'). */
 function hcParse_(d, receivedIso){
-  const out = {steps: [], workouts: [], sleep: [], vitals: [], hr: {}, deleted: [], skippedSteps: 0, other: []};
+  const out = {steps: [], workouts: [], sleep: [], vitals: [], hr: {}, stepMin: {}, deleted: [], skippedSteps: 0, other: []};
   // HC Webhook은 보낸 시각부터 48시간 전까지만 읽는다. 1.9.x는 그 창의 첫날(잘린 날)도 시작을 자정으로 적어 보내므로(실제 2026-12-08 첫 전송: 12/6 21:55~24:00만 센 값),
   // 하루의 시작이 '보낸 시각 − 48시간'보다 앞이면 잘린 날로 보고 건너뛴다.
   const sentMs = hcMs_(d.timestamp), winStart = sentMs === null ? null : sentMs - HC_LOOKBACK_MS_ - 60000;
@@ -3938,6 +3978,11 @@ function hcParse_(d, receivedIso){
     const a = hcMs_(s.start_time), b = hcMs_(s.end_time), c = hcNum_(s.count);
     if(a === null || c === null) return;
     const origin = hcOrigin_(s);
+    // 2026-12-28a: 폰이 센 짧은 걸음 기록은 하루 걸음에는 안 쓰고(건너뜀 그대로) 따로 모음
+    if(origin.indexOf(HC_PHONE_STEPS_ORIGIN_) === 0 && b !== null && b > a && b - a <= HC_PHONE_MAX_SEC_ * 1000){
+      const dt = hcKstDate_(a), sec = Math.floor((a + HC_KST_MS_ - hcMs_(dt + 'T00:00:00Z')) / 1000);
+      (out.stepMin[dt] || (out.stepMin[dt] = {}))[sec] = [Math.round((b - a) / 1000), Math.round(c)];
+    }
     if(origin){ // 원시 기록: 앱의 하루 기록만(그날 전체를 앱이 센 값이라 48시간 창 앞에서 시작해도 잘린 값이 아님)
       if(hcKstMinute_(a) !== 0 || b === null || b - a < 23 * 3600000 || b - a > 86400000 + 60000){ out.skippedSteps++; return; }
     } else if(hcKstMinute_(a) !== 0 || (b !== null && b - a > 86400000 + 60000) || (winStart !== null && a < winStart)){ out.skippedSteps++; return; }
@@ -4149,9 +4194,9 @@ function hcKeep_(old, r){ // 새로 받은 행에 비어 있는 계산 칸(구�
   }
   return keep;
 }
-function hcMergeHr_(ss, hrByDate){
+function hcMergeHr_(ss, hrByDate, def){ // def: HC_HR(기본) 또는 HC_StepMin — 날짜별 JSON에 덧씀
   const dates = Object.keys(hrByDate); if(!dates.length) return 0;
-  const sh = hcSheet_(ss, HC_SHEETS_.hr);
+  const sh = hcSheet_(ss, def || HC_SHEETS_.hr);
   const last = sh.getLastRow();
   const col = last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues().map(r => hcCell_(r[0])) : [];
   const now = hcKstIso_(Date.now()); let n = 0;
@@ -4166,9 +4211,9 @@ function hcMergeHr_(ss, hrByDate){
   });
   return n;
 }
-function hcHrDays_(ss, dates){
+function hcHrDays_(ss, dates, def){
   const out = {}; if(!dates.length) return out;
-  const sh = hcSheet_(ss, HC_SHEETS_.hr); const last = sh.getLastRow(); if(last < 2) return out;
+  const sh = hcSheet_(ss, def || HC_SHEETS_.hr); const last = sh.getLastRow(); if(last < 2) return out;
   const values = sh.getRange(2, 1, last - 1, 2).getValues();
   values.forEach(r => { const dt = hcCell_(r[0]); if(dates.indexOf(dt) !== -1){ try{ out[dt] = JSON.parse(r[1] || '{}'); }catch(e){} } });
   return out;
@@ -4253,6 +4298,7 @@ function hcApply_(ss, d, receivedIso){
   hcUpsert_(ss, HC_SHEETS_.other, p.other, p.deleted.filter(x => x.type !== 'exercise' && x.type !== 'sleep').map(x => x.id));
   if(p.steps.length || p.other.some(r => r.type === 'distance')) hcWriteSteps_(ss, p.steps.map(r => r.date).concat(p.other.filter(r => r.type === 'distance').map(r => r.date)));
   const hrN = hcMergeHr_(ss, p.hr);
+  hcMergeHr_(ss, p.stepMin, HC_SHEETS_.stepMin);
   const touched = {}; Object.keys(p.hr).forEach(x => { touched[x] = 1; }); p.workouts.concat(p.sleep).forEach(r => { touched[r.date] = 1; });
   if(Object.keys(touched).length) hcFill_(ss, Object.keys(touched));
   if(p.sleep.length || delS.length || hrN){ try{ insSaveNights_(ss); }catch(nErr){ Logger.log('밤별 수면 요약 실패: ' + nErr); } } // 2026-12-09c: 앱 근력 추천일용
@@ -4288,6 +4334,18 @@ function hcStepsRecords_(stepRows, distRows, curRows, nowIso){
     return rec;
   });
 }
+/** 워치 운동 1건을 minutes분 했을 때의 채택 칼로리(속도별 MET·같은 종류 최근 90일 분당 이력) */
+function hcWorkoutKcal_(r, minutes, weightKg, hist){
+  const kmh = (hcNum_(r.distanceKm) && minutes) ? hcNum_(r.distanceKm) / (minutes / 60) : null;
+  const ty = String(r.hcType);
+  const met = (ty === '79' || (ty === '57' && (kmh === null || kmh < 6.4))) ? hcWalkMet_(kmh) : (r.kind === 'strength' ? HC_MET_STRENGTH_ : null);
+  const from = new Date(hcMs_(r.date + 'T00:00:00Z') - 90 * 86400000).toISOString().slice(0, 10);
+  const walkLike = /걷기|산책|워킹|러닝머신|트레드밀/;
+  const histPerMin = hist.filter(h => String(h.date).slice(0, 10) >= from && String(h.date).slice(0, 10) <= r.date && hcExistingKind_(h) === r.kind
+      && ((ty !== '79' && ty !== '57') || walkLike.test(String(h.name || ''))))
+    .map(h => (hcNum_(h.calories) && hcNum_(h.durationMin)) ? hcNum_(h.calories) / hcNum_(h.durationMin) : null).filter(x => x);
+  return hcKcal_({weightKg: weightKg, minutes: minutes, met: met, histPerMin: histPerMin});
+}
 /** 해당 날짜(와 전날)의 운동·수면에 심박 구간·칼로리·수면 최저심박을 채운다(심박이 늦게 와도 하루 1번 정리 때 다시 채움). */
 function hcFill_(ss, dates){
   const want = {}; dates.forEach(dt => { want[dt] = 1; const p = new Date(hcMs_(dt + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10); want[p] = 1; });
@@ -4308,15 +4366,7 @@ function hcFill_(ss, dates){
       if(r.avgHR === '' || r.avgHR === null || r.avgHR === undefined){ const hs = hcHrStats_(hrDays, a, b); if(hs){ r.avgHR = hs.avg; r.maxHR = hs.max; } }
     }
     const wRow = inbody.filter(x => String(x.date).slice(0, 10) <= r.date).sort((x, y) => String(x.date).localeCompare(String(y.date))).pop();
-    const kmh = (hcNum_(r.distanceKm) && hcNum_(r.durationMin)) ? hcNum_(r.distanceKm) / (hcNum_(r.durationMin) / 60) : null;
-    const ty = String(r.hcType);
-    const met = (ty === '79' || (ty === '57' && (kmh === null || kmh < 6.4))) ? hcWalkMet_(kmh) : (r.kind === 'strength' ? HC_MET_STRENGTH_ : null);
-    const from = new Date(hcMs_(r.date + 'T00:00:00Z') - 90 * 86400000).toISOString().slice(0, 10);
-    const walkLike = /걷기|산책|워킹|러닝머신|트레드밀/;
-    const histPerMin = hist.filter(h => String(h.date).slice(0, 10) >= from && String(h.date).slice(0, 10) <= r.date && hcExistingKind_(h) === r.kind
-        && ((ty !== '79' && ty !== '57') || walkLike.test(String(h.name || ''))))
-      .map(h => (hcNum_(h.calories) && hcNum_(h.durationMin)) ? hcNum_(h.calories) / hcNum_(h.durationMin) : null).filter(x => x);
-    const k = hcKcal_({weightKg: wRow ? hcNum_(wRow.weight) : null, minutes: hcNum_(r.durationMin), met: met, histPerMin: histPerMin});
+    const k = hcWorkoutKcal_(r, hcNum_(r.durationMin), wRow ? hcNum_(wRow.weight) : null, hist);
     r.adoptedKcal = k.kcal; r.kcalBasis = k.basis;
   });
   sl.forEach(r => { const a = hcMs_(r.start), b = hcMs_(r.end); if(a !== null && b !== null){ const m = hcMinHr_(hrDays, a, b); if(m !== null) r.minHR = m; } });
@@ -4387,13 +4437,17 @@ function hcSessionGap_(a, b){
 }
 function hcAutoTarget_(h){
   if(h.kind !== 'cardio' && h.kind !== 'golf') return false;
-  const dur = hcNum_(h.durationMin), km = hcNum_(h.distanceKm), steps = hcNum_(h.steps);
+  const dur = hcNum_(h.activeMin) || hcNum_(h.durationMin), km = hcNum_(h.distanceKm), steps = hcNum_(h.steps);
   if(!((dur !== null && dur >= 30) || (km !== null && km >= 3))) return false;
   const ty = String(h.hcType);
   if(ty !== '79' && ty !== '57') return true;
   if(!dur) return false;
-  const speed = km ? Math.round(km / (dur / 60) * 10) / 10 : 0;
-  return speed >= CARDIO_WALK_MIN_KMH_ || (!!steps && steps / dur >= CARDIO_WALK_MIN_SPM_);
+  return hcWalkPass_(dur, km, steps);
+}
+/** 걷기·러닝머신 3km 이상인데 속도 미달 → 임의로 적지 않고 알림 대상 */
+function hcAutoHeld_(h){
+  const ty = String(h.hcType), km = hcNum_(h.distanceKm);
+  return (ty === '79' || ty === '57') && km !== null && km >= 3 && !hcAutoTarget_(h);
 }
 function hcAutoName_(h){
   if(h.kind === 'golf') return '골프 연습';
@@ -4402,12 +4456,12 @@ function hcAutoName_(h){
   return km ? base + ' ' + (Math.round(km * 100) / 100).toFixed(2) + 'km' : base;
 }
 function hcAutoRecord_(h, weightKg, nowIso){
-  const dur = hcNum_(h.durationMin), km = hcNum_(h.distanceKm), hr = hcNum_(h.avgHR), steps = hcNum_(h.steps);
+  const act = hcNum_(h.activeMin), dur = act || hcNum_(h.durationMin), km = hcNum_(h.distanceKm), hr = hcNum_(h.avgHR), steps = hcNum_(h.steps);
   let kcal = hcNum_(h.adoptedKcal);
   if(h.kind === 'golf') kcal = (weightKg && dur) ? Math.round(HC_AUTO_GOLF_MET_ * weightKg * dur / 60) : null;
   return {date: h.date, name: hcAutoName_(h), part: '유산소', calories: kcal, avgHR: hr, durationMin: dur,
     distanceKm: km === null ? null : Math.round(km * 100) / 100, treadmillSteps: String(h.hcType) === '57' ? steps : null,
-    note: HC_AUTO_MARK_ + ' · ' + String(h.start || '').slice(11, 16) + ' 시작 · hcId ' + h.hcId, updatedAt: nowIso};
+    note: HC_AUTO_MARK_ + ' · ' + String(h.start || '').slice(11, 16) + ' 시작' + (act ? ' · 걸은 시간 ' + Math.round(act) + '분으로 계산(전체 ' + Math.round(hcNum_(h.durationMin)) + '분, 폰 걸음 기록)' : '') + ' · hcId ' + h.hcId, updatedAt: nowIso};
 }
 /** (순수) 무엇을 새로 적을지. reg = {hcId:[날짜, 이름]}, weightOn(날짜) = 그날까지 최근 체중, deleted = 삭제 표시 {키:시각} */
 function hcAutoPlan_(hcRows, existing, reg, weightOn, deleted, nowIso){
@@ -4428,7 +4482,21 @@ function hcAutoPlan_(hcRows, existing, reg, weightOn, deleted, nowIso){
     const base = rec.name; for(let i = 2; used(rec.name); i++) rec.name = base + ' (' + i + ')'; // 같은 날 같은 이름은 덮어쓰기가 되므로
     inserts.push(rec); claims[h.hcId] = [h.date, rec.name]; taken[key(h.date, rec.name)] = true;
   });
-  return {inserts: inserts, claims: claims};
+  // 판정 보류: 이미 적힌 운동(같은 hcId·같은 거리)이면 알리지 않고 처리한 것으로 남김
+  const holds = [];
+  hcRows.filter(h => h.hcId && !claims[h.hcId] && hcAutoHeld_(h)).forEach(h => {
+    const e = existing.filter(x => String(x.note || '').indexOf(String(h.hcId)) !== -1)[0]
+      || existing.filter(x => day(x.date) === h.date && hcAutoKind_(x) === h.kind && !taken[key(h.date, x.name)] && hcSameSession_(x, h))[0];
+    if(e){ claims[h.hcId] = [day(e.date), e.name]; taken[key(day(e.date), e.name)] = true; }
+    else holds.push(h);
+  });
+  return {inserts: inserts, claims: claims, holds: holds};
+}
+function hcHoldText_(h){
+  const dur = hcNum_(h.activeMin) || hcNum_(h.durationMin), km = hcNum_(h.distanceKm);
+  return '⌚ 판정 보류: ' + Number(h.date.slice(5, 7)) + '/' + Number(h.date.slice(8, 10)) + ' ' + String(h.start || '').slice(11, 16) + ' '
+    + hcAutoName_(h) + ' · ' + Math.round(dur) + '분(시속 ' + (km / (dur / 60)).toFixed(1) + 'km)\n'
+    + '속도 기준에 못 미쳐 등록하지 않았어요. 중간에 쉬었다면 삼성 헬스 운동 화면을 채팅에 올려 주세요.';
 }
 function hcAutoRegLoad_(){ try{ return JSON.parse(PropertiesService.getScriptProperties().getProperty('HC_AUTO_REG') || '{}') || {}; }catch(e){ return {}; } }
 function hcAutoRegSave_(reg, todayStr){
@@ -4439,18 +4507,40 @@ function hcAutoRegSave_(reg, todayStr){
 function hcDeletedWorkouts_(ss){
   try{ const raw = getMeta_(ss, 'deletedIds'); const o = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : {}; return o || {}; }catch(e){ return {}; }
 }
+/** 판정 보류 알림은 운동 1건에 1번(속성 HC_AUTO_HOLD = {hcId: 날짜}). 뒤에 걸음 기록이 더 와서 기준을 넘으면 그때 등록됨. */
+function hcAutoHoldNew_(holds, todayStr){
+  if(!holds.length) return [];
+  const props = PropertiesService.getScriptProperties();
+  let sent = {}; try{ sent = JSON.parse(props.getProperty('HC_AUTO_HOLD') || '{}') || {}; }catch(e){}
+  const fresh = holds.filter(h => !sent[h.hcId]);
+  if(!fresh.length) return [];
+  const cut = dsDateMinus_(todayStr, HC_AUTO_KEEP_DAYS_), out = {};
+  Object.keys(sent).forEach(id => { if(sent[id] >= cut) out[id] = sent[id]; });
+  fresh.forEach(h => { out[h.hcId] = h.date; });
+  props.setProperty('HC_AUTO_HOLD', JSON.stringify(out));
+  return fresh;
+}
 /** 잠금을 잡은 채 부른다(hcHandlePost_). */
 function hcRegisterCardio_(ss, nowMs){
   const today = hcKstDate_(nowMs);
   let from = dsDateMinus_(today, HC_AUTO_DAYS_); if(from < HC_AUTO_FROM_) from = HC_AUTO_FROM_;
   const hcRows = hcRead_(ss, HC_SHEETS_.workouts).rows.filter(r => r.date >= from);
   const reg = hcAutoRegLoad_();
-  if(!hcRows.some(h => h.hcId && !reg[h.hcId] && hcAutoTarget_(h))) return 0;
-  const existing = readSheet_(ss, SHEETS.workouts).filter(r => wsDate_(r.date) >= from);
+  if(!hcRows.some(h => h.hcId && !reg[h.hcId] && (hcAutoTarget_(h) || hcAutoHeld_(h) || (h.kind === 'cardio' && hcNum_(h.durationMin) >= 30)))) return 0; // 짧은 걷기만 있으면 시트를 더 읽지 않음
+  // 2026-12-28a: 쉰 시간이 섞인 걷기는 폰 걸음 기록으로 걸은 시간을 구해 판정·시간·칼로리에 씀
+  const open = hcRows.filter(h => h.hcId && !reg[h.hcId] && h.kind === 'cardio');
+  const dates = {}; open.forEach(h => { [h.start, h.end].forEach(t => { const ms = hcMs_(t); if(ms !== null) dates[hcKstDate_(ms)] = 1; }); });
+  const stepDays = hcHrDays_(ss, Object.keys(dates), HC_SHEETS_.stepMin);
+  open.forEach(h => { const m = hcActiveMin_(h, stepDays); if(m !== null) h.activeMin = m; });
+  const all = readSheet_(ss, SHEETS.workouts);
+  const existing = all.filter(r => wsDate_(r.date) >= from);
   const inbody = validInbody_(readSheet_(ss, SHEETS.inbody)).filter(r => hcNum_(r.weight)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const weightOn = d => { const r = inbody.filter(x => wsDate_(x.date) <= d).pop(); return r ? hcNum_(r.weight) : null; };
+  open.forEach(h => { if(h.activeMin) h.adoptedKcal = hcWorkoutKcal_(h, h.activeMin, weightOn(h.date), all).kcal; });
   const plan = hcAutoPlan_(hcRows, existing, reg, weightOn, hcDeletedWorkouts_(ss).workouts || {}, new Date(nowMs).toISOString());
   if(plan.inserts.length) upsertSheet_(ss, SHEETS.workouts, plan.inserts, 'name');
+  const held = hcAutoHoldNew_(plan.holds, today);
+  if(held.length) sendTelegramMessage_(held.map(h => escapeHtml_(hcHoldText_(h))).join('\n\n'));
   hcAutoRegSave_(plan.claims, today);
   if(!plan.inserts.length) return 0;
   try{ refreshDailyScoresForPayload_(ss, {workouts: plan.inserts}); }catch(sErr){ Logger.log('자동 등록 뒤 점수 다시 계산 실패: ' + sErr); }
@@ -4531,13 +4621,15 @@ function hcDaily_(ss, force){
     const it = hcRawFolder_().searchFiles("modifiedDate < '" + cut + "'"); let n = 0;
     while(it.hasNext() && n < 500){ it.next().setTrashed(true); n++; }
   }catch(rErr){ Logger.log('워치 원본 정리 실패: ' + rErr); }
-  try{ // 심박 35일
-    const t = hcRead_(ss, HC_SHEETS_.hr); const cutD = hcKstDate_(Date.now() - HC_HR_KEEP_DAYS_ * 86400000);
+  try{ // 심박·폰 걸음 35일
+    [HC_SHEETS_.hr, HC_SHEETS_.stepMin].forEach(def => {
+    const t = hcRead_(ss, def); const cutD = hcKstDate_(Date.now() - HC_HR_KEEP_DAYS_ * 86400000);
     if(t.rows.some(r => r.date < cutD)){
       const sh = t.sh; const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().filter(r => hcCell_(r[0]) >= cutD).map(r => [hcCell_(r[0]), r[1], r[2]]);
       sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
       if(vals.length) sh.getRange(2, 1, vals.length, 3).setValues(vals);
     }
+    });
   }catch(hErr){ Logger.log('심박 정리 실패: ' + hErr); }
   }finally{ try{ lock.releaseLock(); }catch(lErr){} }
   return true;
