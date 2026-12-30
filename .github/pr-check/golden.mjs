@@ -555,4 +555,18 @@ const hg = loadGas('gas/Code.gs', { PropertiesService: { getScriptProperties: ()
 hg.dsDateMinus_ = () => '2026-12-22';
 add('판정 보류 알림은 1번', [1, 0], [hg.hcAutoHoldNew_([paused], '2027-01-05').length, hg.hcAutoHoldNew_([paused], '2027-01-05').length]);
 
+// ⑳ 2026-12-30-b 종목 없는 근력 기록(앱): 1/4 하체 벤치 없는 A 다음 1/6 벤치프레스 → 차례 B. 1/8 '근력운동' 한 줄(종목 없음)+걷기
+//  → 요일 판정 '둘다', 마지막 근력 1/8, 차례는 종목이 있는 1/6 기준 B 그대로, 부위 추정 없음. 유산소만 한 날 '유산소'.
+const generic = await withApp('index.html', page => page.evaluate(() => {
+  const W = [
+    { date: '2027-01-06', name: '바벨 벤치프레스', part: '가슴', durationMin: 50, exercises: [{ name: '바벨 벤치프레스', part: '가슴', sets: [] }] },
+    { date: '2027-01-08', name: '근력운동', part: '근력', durationMin: 60 },
+    { date: '2027-01-08', name: '걷기 3.5km', part: '유산소', durationMin: 40, distanceKm: 3.5 },
+    { date: '2027-01-09', name: '걷기 3.5km', part: '유산소', durationMin: 40, distanceKm: 3.5 },
+  ];
+  const nx = nextFlexSession_(W);
+  return [classifyDayType(W, '2027-01-08').type, classifyDayType(W, '2027-01-09').type, nx.lastS, nx.key, inferPartsForEntry(W[1]).length];
+}));
+add('종목 없는 근력: 요일 판정·유산소만·마지막 근력·A/B 차례·부위 추정 없음', ['둘다', '유산소', '2027-01-08', 'B', 0], generic);
+
 report(results);
