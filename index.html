@@ -684,7 +684,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-30-a (주간 유산소 점수·표시를 주 150분 기준으로. 짝: Code.gs 2026-12-30a)';
+const APP_BUILD_VERSION = '2026-12-30-b (종목 없는 근력 기록도 요일 칸·마지막 근력에 반영. 짝: Code.gs 2026-12-30a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -782,6 +782,11 @@ function isGymDay_(w){
   if(vol && vol>0) return true;
   if(Array.isArray(w.exercises) && w.exercises.length>0) return true;
   return !isNaN(dur) && dur>=30;
+}
+/** 2026-12-30-b: 요일 칸·"마지막 근력"용 근력 판정 — 근력 횟수(isGymDay_)에 세는 날은 종목이 없어도 근력이다.
+ * 홈트처럼 isGymDay_가 빼는 기록은 기존대로 부위로 판단한다. 부위별 회복·볼륨에는 쓰지 않는다. */
+function isStrengthEntry_(w){
+  return isGymDay_(w) || inferPartsForEntry(w).some(p => BODY_PARTS.includes(p));
 }
 /** 주간 판정: excludeDates(이미 PT·헬스장으로 근력 1회를 받은 날짜)는 홈트 운동일에서 제외(같은 날 중복 인정 금지).
  * [2026-11-30] "일수"는 그날 유효 세트가 HOME_DAY_MIN_SETS_(3) 이상인 날만 센다(세트 합계도 그 날짜만). */
@@ -2024,6 +2029,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-30-b','종목 없이 "근력운동"으로만 적은 날도 요일 칸에 근력으로 보이고 "마지막 근력"에 반영돼요. 추천 세션 차례는 종목이 있는 직전 근력일로 정하고, 부위별 회복·볼륨은 그대로예요.'],
   ['2026-12-30-a','12/28 주부터 유산소는 인정 기록의 시간 합 150분이 만점이에요(20점, 비례). 30분 이상 또는 3km 이상이라는 인정 기준은 그대로이고, 이전 주 점수는 바뀌지 않아요. 서버 Code.gs 2026-12-30a.'],
   ['2026-12-28-a','워치 걷기를 중간에 멈췄다 걸으면 폰 걸음 기록으로 실제 걸은 시간을 계산해 등록해요. 3km 이상인데 속도가 모자라면 "판정 보류" 알림을 1번 보내요. 서버 Code.gs 2026-12-28a.'],
   ['2026-12-27-m','분석 글 속 수치를 보고 보내던 "인바디 수치 확인 필요" 알림도 껐어요. 서버 Code.gs 2026-12-27c.'],
@@ -3958,7 +3964,7 @@ function computeWorkoutInsightsV2_(workouts, onlyTags){
   }
 
   // 3) 회복·다음 세션 — 헬스 등·이두 + 친업(강한 날: RIR 0~1 유효 세트) 포함
-  const gymDates = [...new Set(workouts.filter(isStrength).map(w => w.date))].sort();
+  const gymDates = [...new Set(workouts.filter(isStrengthEntry_).map(w => w.date))].sort();
   const backGym = new Set(workouts.filter(w => inferPartsForEntry(w).some(p => p==='등' || p==='이두')).map(w => w.date));
   const pullDays = aux.filter(d => d.pull);
   const hardPull = d => pullDet_(d).some(s => isValidPullSet_(s) && pullRirNum_(s)<=1);
@@ -4839,14 +4845,17 @@ function flexWeekStats_(workouts, dates){
   return {strength, cardioQ, cardioU, cardioMin: cardioWeekMin_(workouts, dates), byMin: cardioByMin_(dates[0]), gymDays: gymN, homeDays: home.days, homeSets: home.sets, homeTier: home.tier};
 }
 function nextFlexSession_(workouts){
-  const isStrength = w => inferPartsForEntry(w).some(p => BODY_PARTS.includes(p));
-  const dates = [...new Set(workouts.filter(isStrength).map(w => w.date))].sort();
+  const dates = [...new Set(workouts.filter(isStrengthEntry_).map(w => w.date))].sort();
   const lastS = dates.length ? dates[dates.length-1] : null;
   const today = todayISO();
   const since = lastS ? Math.round((new Date(today+'T00:00:00') - new Date(lastS+'T00:00:00')) / 86400000) : null;
   // 2026-12-27: A·B가 둘 다 전신이라 부위로는 구분 불가 → 직전 근력일의 종목명으로 판단. 벤치프레스가 있었으면 B,
   // 그 밖(머신 체스트 프레스·판단 불가·기록 없음)은 A. note는 "벤치프레스 없음" 같은 문구가 있어 읽지 않는다.
-  const lastNames = workouts.filter(w => w.date===lastS && isStrength(w))
+  // 2026-12-30-b: 마지막 근력일에 종목명이 없으면('근력운동' 한 줄) A/B 차례는 종목이 있는 직전 근력일로 판단한다.
+  const hasMoves = w => inferPartsForEntry(w).some(p => BODY_PARTS.includes(p))
+    || (w.exercises||[]).some(e => e && e.name) || String(w.name||'').replace(/\s+/g,'').includes('벤치프레스');
+  const moveDate = workouts.filter(w => isStrengthEntry_(w) && hasMoves(w)).map(w => w.date).sort().pop() || null;
+  const lastNames = workouts.filter(w => w.date===moveDate && isStrengthEntry_(w))
     .flatMap(w => [w.name, ...(w.exercises||[]).map(e => e && e.name)]).map(n => String(n||'').replace(/\s+/g,''));
   const key = lastNames.some(n => n.includes('벤치프레스')) ? 'B' : 'A';
   const sess = FLEX_SESSIONS_[key];
@@ -4926,7 +4935,7 @@ function classifyDayType(workouts, date){
     // note 스캔이 반드시 필요함).
     const hasStructuredExercises = !!(w.exercises && w.exercises.length);
     const text = hasStructuredExercises ? `${w.name||''} ${w.part||''}` : `${w.name||''} ${w.part||''} ${w.note||''}`;
-    if(inferPartsForEntry(w).some(p=>BODY_PARTS.includes(p))) hasStrength=true;
+    if(isStrengthEntry_(w)) hasStrength=true;
     // 정책 변경(2026-07-15): "혈당" 키워드 자동제외 방식 폐기 — 취약한 텍스트매칭이었음.
     // 이제는 산책의 속도/심박 데이터가 목표존(105-125bpm)·브리스크 페이스에 해당하면
     // Claude가 데이터 입력 시점에 직접 판단해 정상 유산소로 등록함(근거 없으면 미등록).
@@ -5106,7 +5115,7 @@ function renderWorkoutTab(){
   const recovery = computeBodyPartRecovery(workouts);
   // 2026-10-16 추가(복귀 모드): 마지막 근력 기록이 10일 이상 전이면(질병·여행·휴식 뒤) 방치 부위가 한꺼번에 "우선 추천"되지 않도록
   // 방치 부위 강제 포함을 잠시 끄고, 첫 세션은 평소의 60~70% 볼륨으로 안내한다(근력 기록이 다시 생기면 자동 해제).
-  const lastStrengthDate_ = workouts.filter(w => inferPartsForEntry(w).some(p => BODY_PARTS.includes(p))).map(w => w.date).sort().pop() || null;
+  const lastStrengthDate_ = workouts.filter(isStrengthEntry_).map(w => w.date).sort().pop() || null;
   const daysSinceStrength_ = lastStrengthDate_ ? Math.round((new Date(todayISO()+'T00:00:00') - new Date(lastStrengthDate_+'T00:00:00')) / 86400000) : null;
   const returnMode = daysSinceStrength_ !== null && daysSinceStrength_ >= 10;
   const returnNote = returnMode ? `마지막 근력이 ${daysSinceStrength_}일 전이라 복귀 모드예요 — 방치 부위를 한꺼번에 넣지 않고, 첫 세션은 평소 볼륨의 60~70%로 가볍게 시작하세요.` : '';
