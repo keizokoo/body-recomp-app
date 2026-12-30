@@ -31,13 +31,13 @@ const M = [
 ].map(([date, calories, protein]) => ({ date, calories, protein }));
 /* 손계산(기준: 2026-11-30 규칙)
    근력: PT 1일(헬스장·PT 1회) + 홈트 3세트×2일=6세트·2일 → 0.5회 ⇒ 1.5회 → 1.5/2×30 = 22.5
-   유산소: 인클라인 40분 ✓, 사이클 30분 ✓, 걷기 30분·1.5km(3km/h<4.0) ✗ ⇒ 2회 → 2/3×20 = 13.33 → 13.3
+   유산소: 인클라인 40분 ✓, 사이클 30분 ✓, 걷기 30분·1.5km(3km/h<4.0) ✗ ⇒ 70분 → 70/150×20 = 9.33 → 9.3 (2027 주라 150분 기준)
    단백질: 2026-12-21 시작 주부터 하한 140g → 140g 이상 1일(130·125·100·140·120·90 중 140) → 1/5×20 = 4  (옛 기준 120g이면 4일 16점 — ⑩에서 따로 확인)
    기록: 6일 → 6/6×10 = 10
    칼로리: 운동 합계 800+900+700+300+150+150 = 3,000 → 가산 round((3000−2300)×0.6/7) = 60 → 목표 2,110(1,960~2,260)
            평균 (1800+1900+1800+1900+1850+1850)/6 = 1,850 → 부족 110 → 20×(1−110/300) = 12.67 → 12.7
-   합계 22.5+13.3+4+10+12.7 = 62.5 */
-const EXPECT_WEEK = { score: 62.5, parts: { strength: 22.5, cardio: 13.3, protein: 4, record: 10, calories: 12.7 }, strengthDays: 1.5, cardioDays: 2, avgKcal: 1850, kcalTarget: 2110 };
+   합계 22.5+9.3+4+10+12.7 = 58.5 */
+const EXPECT_WEEK = { score: 58.5, parts: { strength: 22.5, cardio: 9.3, protein: 4, record: 10, calories: 12.7 }, strengthDays: 1.5, cardioDays: 2, avgKcal: 1850, kcalTarget: 2110 };
 
 // 홈트 단계(하루 유효 세트 수 목록 → 근력 인정 회수). 2026-11-30 결정 기록의 검증 사례 그대로.
 const HOME_CASES = [
@@ -61,6 +61,29 @@ for (const c of HOME_CASES) {
   const byDate = {}; homeWorkouts(c).forEach(w => { byDate[w.date] = gas.wsHomeValidSetsForEntry_(w); });
   add(`서버 홈트 단계 [${c[0].join('+')}세트]`, c[1], gas.wsHomeWeek_(byDate, {}).tier);
 }
+
+// ⑲ 2026-12-30 유산소 150분 기준(12/28 시작 주부터). 손계산: 점수 = min(합,150)/150×20
+//   40분×4=160 → 20 · 30분×3=90 → 12 · 75분×2=150 → 20 · 38.07분 → 5.076=5.1 · 시간 빈 3km → 30분 → 4
+//   같은 날 40+35=75분 → 10 · 29분(미인정)은 0 · 2026-12-21 주의 40분×2는 옛 기준 2/3×20=13.3
+const cardioRow = (date, durationMin, distanceKm = 0) => ({ date, name: '사이클', part: '유산소', calories: 0, durationMin, distanceKm });
+const CARDIO_CASES = [
+  ['40분×4', '2026-12-28', [cardioRow('2026-12-28', 40), cardioRow('2026-12-29', 40), cardioRow('2026-12-30', 40), cardioRow('2026-12-31', 40)], 20, 160],
+  ['30분×3', '2026-12-28', [cardioRow('2026-12-28', 30), cardioRow('2026-12-29', 30), cardioRow('2026-12-30', 30)], 12, 90],
+  ['75분×2', '2026-12-28', [cardioRow('2026-12-28', 75), cardioRow('2026-12-29', 75)], 20, 150],
+  ['38.07분 1건', '2026-12-28', [cardioRow('2026-12-30', 38.07)], 5.1, 38.1],
+  ['시간 빈 3km', '2026-12-28', [cardioRow('2026-12-28', '', 3)], 4, 30],
+  ['같은 날 둘 + 미인정', '2026-12-28', [cardioRow('2026-12-28', 40), cardioRow('2026-12-28', 35), cardioRow('2026-12-29', 29)], 10, 75],
+  ['옛 주 40분×2', '2026-12-21', [cardioRow('2026-12-21', 40), cardioRow('2026-12-22', 40)], 13.3, null],
+];
+for (const [name, ws, list, pts, min] of CARDIO_CASES) {
+  const x = gas.computeWeeklyScore_(ws, list, [{ date: ws, calories: 2000, protein: 150 }], '2027-01-20');
+  add(`유산소 점수 ${name}`, [pts, min], x && [x.parts.cardio, x.counts.cardioMin]);
+}
+const appMin = await withApp('index.html', page => page.evaluate(cases => cases.map(([, ws, list]) => {
+  state.workouts = list; const f = flexWeekStats_(list, getWeekDates(ws));
+  return f.byMin ? Math.round(f.cardioMin * 10) / 10 : null;
+}), CARDIO_CASES));
+CARDIO_CASES.forEach((c, i) => add(`앱 유산소 분 합 = 서버 (${c[0]})`, c[4], appMin[i]));
 
 // ② 앱(같은 데이터)
 const app = await withApp('index.html', page => page.evaluate(({ W, cases, days }) => {

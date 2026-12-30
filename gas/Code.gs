@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-28a'; // [2026-12-28a] 워치 걷기 일시정지: 폰 1분 걸음 기록으로 걸은 시간을 추정해 판정·시간·칼로리에 씀, 3km 이상인데 속도 미달이면 '판정 보류' 텔레그램 1번(앱 2026-12-28-a와 짝)
+const CODE_VERSION_ = '2026-12-30a'; // [2026-12-30a] 주간 유산소 점수: 12/28 시작 주부터 인정 시간 합 150분 만점(앱 2026-12-30-a와 짝), WeeklyScore에 cardioMin 열
+// 이전: const CODE_VERSION_ = '2026-12-28a'; // [2026-12-28a] 워치 걷기 일시정지: 폰 1분 걸음 기록으로 걸은 시간을 추정해 판정·시간·칼로리에 씀, 3km 이상인데 속도 미달이면 '판정 보류' 텔레그램 1번(앱 2026-12-28-a와 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27c'; // [2026-12-27c] 분석 글 속 수치로 보내던 '인바디 수치 확인 필요' 알림 삭제(앱 2026-12-27-m과 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27b'; // [2026-12-27b] Claude 분석 갱신 누락 알림·자동 요약 삭제(앱 2026-12-27-k와 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27a'; // [2026-12-27a] 워치 유산소 자동 등록: 12/27부터 HC_Workouts의 인정 유산소·골프를 Workouts에 바로 적고 텔레그램 한 줄(hcRegisterCardio_), 나중에 올린 채팅 기록은 같은 줄을 덮음(hcAdoptAuto_). 앱 2026-12-27-d와 짝.
@@ -210,7 +211,7 @@ const SHEETS = {
   // 오늘은 status '잠정', 지난 날짜는 '확정'. detail은 항목별 근거 문구 JSON. 앱은 이 시트를 표시만 한다.
   dailyScore: {name:'DailyScore', cols:['date','score','calories','protein','carbs','activity','record','status','estimated','updatedAt','version','detail']},
   // [2026-11-07 추가] 주간 점수(100점) 저장소 — 주(월요일 날짜=date)당 1행. 앱은 표시만 한다.
-  weeklyScore: {name:'WeeklyScore', cols:['date','weekEnd','score','strength30','cardio20','protein20','record10','calories20','strengthDays','cardioDays','protein120Days','recordDays','avgKcal','oldDailyAvg','status','updatedAt','version','exerciseKcal','kcalTarget']},
+  weeklyScore: {name:'WeeklyScore', cols:['date','weekEnd','score','strength30','cardio20','protein20','record10','calories20','strengthDays','cardioDays','protein120Days','recordDays','avgKcal','oldDailyAvg','status','updatedAt','version','exerciseKcal','kcalTarget','cardioMin']},
 };
 
 
@@ -1737,13 +1738,13 @@ function saveDailyScore_(ss, r, status){
 
 // =====================================================================================
 // [2026-11-07 추가] 주간 점수(100점, 월~일) — 하루 점수를 대신해 앱·텔레그램에 보여주는 점수.
-//  근력 30(주 2회 만점, 1회 15) · 유산소 20(주 3회 만점, 비례) · 단백질 20(하한 이상 5일 만점, 비례 — 하한 120g, 2026-12-21 시작 주부터 140g) · 기록 10(6일 만점, 비례)
+//  근력 30(주 2회 만점, 1회 15) · 유산소 20(12/28 시작 주부터 인정 시간 합 150분 만점, 그 전 주는 3회 만점, 비례) · 단백질 20(하한 이상 5일 만점, 비례 — 하한 120g, 2026-12-21 시작 주부터 140g) · 기록 10(6일 만점, 비례)
 //  · 칼로리 20(주 평균 1,950~2,200 만점, 밖으로 300kcal 벗어나면 0, 선형). 하루·주 단위 경고·색 구분은 하지 않는다(숫자만).
 //  근력일: 보조운동·유산소·회복이 아닌 세션 중 볼륨>0 또는 종목 기록 있음 또는 30분 이상(PT처럼 볼륨 기록이 없어도 근력 1회).
 //  유산소일: part가 정확히 '유산소' AND (30분 이상 OR 3km 이상)(심박은 참고만). 칼로리 밴드 1,900~2,200(2026-11-07b). 칼로리 평균은 오늘(진행 중)을 제외한다(그 주 다른 날이 없으면 오늘 포함).
 //  공식 사본: 채팅 점검 때 같은 값으로 재현 가능(2026-11-07 시트 기준 6주 백테스트 일치).
 // =====================================================================================
-const WEEKLY_SCORE_VERSION_ = '2026-12-21'; // 단백질 하한을 날짜 기준 함수로(12/21 시작 주부터 140g, 그 전 주는 값 그대로 — 재계산해도 옛 점수 동일). 이전 2026-11-30: 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화 — 과거 주 자동 재계산(최근 8주 점검 결과 변하는 주는 없었음, 그 이전 주는 세트별 RIR 기록이 없어 영향 없음)
+const WEEKLY_SCORE_VERSION_ = '2026-12-28'; // 유산소를 12/28 시작 주부터 주 150분 만점으로(그 전 주는 3회 기준 그대로). 이전 2026-12-21: 단백질 하한을 날짜 기준 함수로(12/21 시작 주부터 140g, 그 전 주는 값 그대로 — 재계산해도 옛 점수 동일). 이전 2026-11-30: 홈트 운동일 인정: "서로 다른 2일"을 "그날 유효 세트 3세트 이상인 날 2일"로 강화 — 과거 주 자동 재계산(최근 8주 점검 결과 변하는 주는 없었음, 그 이전 주는 세트별 RIR 기록이 없어 영향 없음)
 const WEEKLY_SCORE_START_ = '2026-09-28';                      // 이 주(월요일)부터 계산
 const WEEKLY_SCORE_SKIP_ = {'2026-10-12': '장염 회복주 — 점수 산출 안 함(참고값만)'}; // 정희님이 확정한 질병·회복주
 const WS_KCAL_LOW_ = 1900, WS_KCAL_HIGH_ = 2200, WS_KCAL_ZERO_GAP_ = 300; // 단백질 하한은 proteinRuleFor_(weekStart).low (2026-12-21 시작 주부터 140g, 그 전 120g)
@@ -1838,6 +1839,9 @@ function wsHomeWeek_(byDate, excludeDates){
   }
   return {days: dates.length, sets: sets, tier: tier};
 }
+// [2026-12-30] 유산소 점수: 이 날짜(월)에 시작하는 주부터 "인정 유산소 시간 합 150분 만점". 그 전 주는 3회 만점 그대로.
+// 앱 index.html의 CARDIO_MIN_RULE_와 같은 규칙. 인정 기준(30분↑ 또는 3km↑ 등)은 바꾸지 않는다.
+const CARDIO_MIN_RULE_START_ = '2026-12-28', CARDIO_WEEK_MIN_ = 150, CARDIO_NO_DUR_MIN_ = 30;
 function wsIsCardio_(w){
   return dsIsQualifyingCardio_(w); // 30분 이상 또는 3km 이상
 }
@@ -1845,12 +1849,16 @@ function computeWeeklyScore_(weekStart, allWorkouts, allMeals, today){
   const weekEnd = dsDateMinus_(weekStart, -6);
   const inWeek = d => d >= weekStart && d <= weekEnd;
   const sDays = {}, cDays = {};
+  let cMin = 0;
   const homeByDate = {};
   allWorkouts.forEach(w => {
     const d = wsDate_(w.date); if(!inWeek(d)) return;
     const hv = wsHomeValidSetsForEntry_(w); if(hv) homeByDate[d] = (homeByDate[d] || 0) + hv;
     if(wsIsStrength_(w)) sDays[d] = 1;
-    if(wsIsCardio_(w)) cDays[d] = 1;
+    if(wsIsCardio_(w)){
+      cDays[d] = 1;
+      const dur = dsNum_(w.durationMin); cMin += dur === null ? CARDIO_NO_DUR_MIN_ : dur; // 거리로 인정됐는데 시간이 비면 30분
+    }
   });
   const byDay = {};
   allMeals.forEach(m => {
@@ -1873,9 +1881,10 @@ function computeWeeklyScore_(weekStart, allWorkouts, allMeals, today){
   const pN = days.filter(d => byDay[d].prot >= pLow_).length, rN = days.length;
   const kt = kcalWeekTargetFrom_(allWorkouts, weekStart);
   const gap = avgKcal < kt.low ? kt.low - avgKcal : (avgKcal > kt.high ? avgKcal - kt.high : 0);
+  const byMin = weekStart >= CARDIO_MIN_RULE_START_;
   const parts = {
     strength: wsR1_(Math.min(sN, 2) / 2 * 30),
-    cardio: wsR1_(Math.min(cN, 3) / 3 * 20),
+    cardio: wsR1_(byMin ? Math.min(cMin, CARDIO_WEEK_MIN_) / CARDIO_WEEK_MIN_ * 20 : Math.min(cN, 3) / 3 * 20),
     protein: wsR1_(Math.min(pN, 5) / 5 * 20),
     record: wsR1_(Math.min(rN, 6) / 6 * 10),
     calories: wsR1_(Math.max(0, 20 * (1 - gap / WS_KCAL_ZERO_GAP_))),
@@ -1884,7 +1893,7 @@ function computeWeeklyScore_(weekStart, allWorkouts, allMeals, today){
   const total = skip ? null : wsR1_(parts.strength + parts.cardio + parts.protein + parts.record + parts.calories);
   return {
     weekStart: weekStart, weekEnd: weekEnd, score: total, parts: parts,
-    counts: {strengthDays: sN, gymDays: gymN, homeDays: home.days, homeSets: home.sets, homeTier: home.tier, cardioDays: cN, proteinDays: pN, recordDays: rN, avgKcal: avgKcal, exerciseKcal: kt.eat, kcalTarget: kt.mid, kcalLow: kt.low, kcalHigh: kt.high},
+    counts: {strengthDays: sN, gymDays: gymN, homeDays: home.days, homeSets: home.sets, homeTier: home.tier, cardioDays: cN, cardioMin: byMin ? wsR1_(cMin) : null, proteinDays: pN, recordDays: rN, avgKcal: avgKcal, exerciseKcal: kt.eat, kcalTarget: kt.mid, kcalLow: kt.low, kcalHigh: kt.high},
     status: skip || (weekEnd < today ? '확정' : '잠정'),
   };
 }
@@ -1897,6 +1906,7 @@ function weeklyScoreRecord_(r){
     gymDays: r.counts.gymDays, homeDays: r.counts.homeDays, homeSets: r.counts.homeSets, homeTier: r.counts.homeTier,
     status: r.status, updatedAt: new Date().toISOString(), version: WEEKLY_SCORE_VERSION_,
     exerciseKcal: r.counts.exerciseKcal, kcalTarget: r.counts.kcalTarget,
+    cardioMin: r.counts.cardioMin,
   };
 }
 // [2026-11-11] 주간 점수 저장도 한 번에 묶고, updatedAt만 다른 행은 쓰지 않는다(oldDailyAvg 열 보존은 그대로)
@@ -1946,7 +1956,7 @@ function formatWeeklyScoreBlock_(r, label){
   const kcalAdd_ = c.kcalTarget - KCAL_TARGET_MID_;
   return '🎯 <b>주간 점수 ' + dsFmt_(r.score) + '/100</b>' + (label ? '\n' + label : '') + '\n' +
     '근력 ' + dsFmt_(p.strength) + '/30 · ' + c.strengthDays + '/2회' + homeLine + '\n' +
-    '유산소 ' + dsFmt_(p.cardio) + '/20 · ' + c.cardioDays + '/3회\n' +
+    '유산소 ' + dsFmt_(p.cardio) + '/20 · ' + (c.cardioMin !== null ? Math.floor(c.cardioMin) + '/' + CARDIO_WEEK_MIN_ + '분' : c.cardioDays + '/3회') + '\n' +
     '단백질 ' + dsFmt_(p.protein) + '/20 · ' + c.proteinDays + '/5일\n' +
     '기록 ' + dsFmt_(p.record) + '/10 · ' + c.recordDays + '/6일\n' +
     '칼로리 ' + dsFmt_(p.calories) + '/20 · 평균 ' + c.avgKcal + 'kcal\n' +
@@ -1967,7 +1977,9 @@ function buildWeekRemainingBlock_(wsRes_, today, allMeals){
   const need_ = (cur, max) => { const gap = max - cur; return (gap > 0 && gap <= remainingDays) ? gap : null; };
   const items = [];
   const sGap = need_(c.strengthDays, 2); if(sGap) items.push(`근력 +${sGap}회`);
-  const cGap = need_(c.cardioDays, 3); if(cGap) items.push(`유산소 +${cGap}회`);
+  if(c.cardioMin !== null){
+    const mGap = Math.ceil(CARDIO_WEEK_MIN_ - Math.floor(c.cardioMin)); if(mGap > 0) items.push(`유산소 +${mGap}분`);
+  } else { const cGap = need_(c.cardioDays, 3); if(cGap) items.push(`유산소 +${cGap}회`); }
   const pGap = need_(c.proteinDays, 5); if(pGap) items.push(`단백질 +${pGap}일`);
   const rGap = need_(c.recordDays, 6); if(rGap) items.push(`기록 +${rGap}일`);
 
