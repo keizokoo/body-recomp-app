@@ -697,7 +697,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-31-b (숫자 올라가기·달성 축하·변화 다시 보기. 짝: Code.gs 2026-12-30a)';
+const APP_BUILD_VERSION = '2026-12-31-c (저장·동기화 버그 총점검 1차. 짝: Code.gs 2026-12-30a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1802,6 +1802,9 @@ async function runSaveSync_(){
   }
 }
 window.addEventListener('online', () => {
+  // 2026-12-31-c: 재시도 횟수를 다 쓴 뒤에 인터넷이 돌아와도 아직 못 보낸 저장이 있으면 다시 보낸다
+  let dirty = false; try{ dirty = !!localStorage.getItem(SAVE_DIRTY_KEY_); }catch(e){}
+  if(dirty && !saveSyncPending_ && saveSyncUrl_()){ saveSyncPending_ = true; saveSyncRetry_ = 0; }
   if(saveSyncPending_){ clearTimeout(saveSyncTimer_); saveSyncTimer_ = setTimeout(runSaveSync_, SAVE_SYNC_DEBOUNCE_MS); }
 });
 
@@ -1809,7 +1812,16 @@ window.addEventListener('online', () => {
 function loadArr(key, seed){
   try{
     const raw = localStorage.getItem(key);
-    if(raw) return JSON.parse(raw);
+    if(raw){
+      // 2026-12-31-c: 깨졌거나 모양이 다른 저장값(목록 자리에 null 등)이면 앱이 멈추지 않게 기본값으로 열고, 원래 글은 따로 남겨 둔다
+      let v, bad = false;
+      try{ v = JSON.parse(raw); }catch(pe){ bad = true; }
+      if(!bad && Array.isArray(seed) && !Array.isArray(v)) bad = true;
+      if(!bad && v===null && seed) bad = true;
+      if(!bad) return v;
+      if(raw!=='null'){ try{ localStorage.setItem(key + '__broken', raw); }catch(be){} }
+      return seed;
+    }
     localStorage.setItem(key, JSON.stringify(seed));
     return seed;
   }catch(e){ return seed; }
@@ -1847,6 +1859,8 @@ function deleteWaistEntry(date){
   state.waist = state.waist.filter(w=>w.date!==date);
   saveArr(LS_KEYS.waist, state.waist);
   markDeleted_('waist', date); // 2026-09-19 추가: tombstone
+  markUpdated();
+  scheduleSaveSync_(); // 2026-12-31-c: 다른 삭제처럼 바로 동기화
   render();
 }
 // 2026-09-19 추가(20선 4번): 이전까지 steps는 클라우드 pull로만 채워지고 앱 안에서 직접
@@ -1882,6 +1896,8 @@ function deleteStepEntry(date){
   state.steps = state.steps.filter(s=>s.date!==date);
   saveArr(LS_KEYS.steps, state.steps);
   markDeleted_('steps', date); // tombstone
+  markUpdated();
+  scheduleSaveSync_(); // 2026-12-31-c: 다른 삭제처럼 바로 동기화
   render();
 }
 // 2026-08-04 추가: "종합 리포트"(6/5 시작 이후 전체기간 다이어트 현황 정기 리포트)용 별도 저장소.
@@ -2042,6 +2058,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-31-c','저장·동기화 버그를 고쳤어요. 지운 날짜에 다시 넣은 기록이 동기화 뒤 사라지던 것, 운동 이름을 고치면 옛 이름 기록이 다시 생기던 것, 채팅으로 올린 기록을 앱에서 고치면 옛 값으로 돌아가던 것, 백업 복원이 다음 동기화 때 취소되던 것 등이에요. 입력창은 2,100처럼 쉼표가 있어도 읽고, 없는 날짜는 저장하지 않아요. 점수 기준은 그대로예요.'],
   ['2026-12-31-b','앱을 열면 홈의 큰 숫자(체지방률·체중·골격근·체지방·주간 점수)가 0부터 올라가 멈추고, 주간 점수 만점이나 체지방률 목표에 새로 닿은 날 색종이가 한 번 터져요. 변화 → 그래프의 "처음부터 다시 보기"로 기록이 흘러가는 모습을 볼 수 있어요. 휴대폰 "동작 줄이기"가 켜져 있으면 결과만 보여요.'],
   ['2026-12-31-a','화면을 열면 그래프 선이 왼쪽부터 그려지고 막대·점이 부드럽게 나타나요. 그래프를 짚거나 옆으로 옮기면 가장 가까운 날짜의 값이 보여요(휴대폰 "동작 줄이기"를 켜면 움직임 없이 바로 보여요).'],
   ['2026-12-30-b','종목 없이 "근력운동"으로만 적은 날도 요일 칸에 근력으로 보이고 "마지막 근력"에 반영돼요. 추천 세션 차례는 종목이 있는 직전 근력일로 정하고, 부위별 회복·볼륨은 그대로예요.'],
@@ -3703,7 +3720,11 @@ const chartTipBox_ = t => t && t.closest ? t.closest('[data-tip], [data-tipkids]
 document.addEventListener('pointercancel', chartTipHide_, {passive:true}); // 세로로 밀어 화면이 스크롤되면 값 창은 닫음
 window.addEventListener('scroll', () => { if(chartTipOn_) chartTipHide_(); }, {passive:true, capture:true});
 
+let renderDay_ = ''; // 마지막으로 그린 날짜
+// 2026-12-31-c: 앱을 켜 둔 채 자정을 넘기면 새 기록이 없는 동안 '오늘'이 어제로 남았다 → 날짜가 바뀌었으면 다시 그린다
+function dayTurnRender_(){ if(renderDay_ && renderDay_!==todayISO() && !userIsEditing_()) render(); }
 function render(){
+  renderDay_ = todayISO();
   applyGoalOverrides_(); // 2026-09-18 추가(5-B): 자동계산 모드일 때 최신 체중 반영을 위해 매 렌더마다 재적용
   const app = document.getElementById('app');
   // 2026-08-04 추가(머니트레일 앱 벤치마킹 #3): renderTab() 안의 특정 탭 렌더링 함수 하나가
@@ -3748,7 +3769,7 @@ function setTab(t){
   const moved = state.tab!==t; state.tab=t; render(); if(moved) window.scrollTo(0,0);
 }
 function setChangeSeg_(k){ state.changeSeg=k; render(); }
-function openModal(kind){ modalState.mqPick=null; modalState.mqQuery=''; modalState.open=true; modalState.kind=kind||'inbody'; modalState.status='manual'; modalState.form={date:todayISO()}; modalState.error=''; modalState.editId=null; modalState.volDirty=false; modalState.origVolume=null; modalState.exerciseRows = modalState.kind==='workout' ? [{}] : []; modalState.workoutJsonText=''; render(); }
+function openModal(kind){ modalState.mqPick=null; modalState.mqQuery=''; modalState.open=true; modalState.kind=kind||'inbody'; modalState.status='manual'; modalState.form={date:todayISO()}; modalState.error=''; modalState.editId=null; modalState.editDate=null; modalState.volDirty=false; modalState.origVolume=null; modalState.exerciseRows = modalState.kind==='workout' ? [{}] : []; modalState.workoutJsonText=''; render(); }
 function closeModal(){ modalState.open=false; render(); }
 /* 2026-12-05-g: 인바디 앱 캡처 읽기(2026-12-05-c~f) 삭제 — 정희님 결정: 인바디는 Claude 채팅으로 기록. 아래 추가 항목·유형 버튼·수기 입력은 그대로. */
 /* 2026-12-05-f: 인바디 앱 '상세' 화면의 나머지 항목(정희님 캡처로 확인한 것만 — 체수분·단백질·무기질·부위별은 이 화면에 없음).
@@ -3809,6 +3830,7 @@ function openEditModal(kind, rec){
   modalState.status = 'manual';
   modalState.error = '';
   modalState.editId = (kind==='workout') ? rec.id : null;
+  modalState.editDate = (kind==='workout') ? null : rec.date; // 2026-12-31-c: 날짜를 고치면 옛 날짜 기록을 옮기기 위해
   if(kind==='workout'){
     // 2026-09-13 수정: avgHR/durationMin/distanceKm/specialCondition도 다른 필드처럼 수정 모달을
     // 열 때 기존값이 채워지도록 추가 — 안 하면 수정 시 매번 값이 비어 보이고 저장하면 지워짐.
@@ -4783,6 +4805,8 @@ function deleteSideEffect(id){
   saveArr(LS_KEYS.sideEffects, state.sideEffects);
   if(delSE_) markDeleted_('sideEffects', contentTombKey_(delSE_, 'symptom')); // 2026-10-02-b: 운동과 동일 이유(날짜|증상 키)
   markDeleted_('sideEffects', id); // 2026-09-19 추가(20선 3번): 클라우드 동기화 대상이 됐으므로 tombstone 필요
+  markUpdated();
+  scheduleSaveSync_(); // 2026-12-31-c
   render();
 }
 function renderSideEffectForm(){
@@ -6227,11 +6251,13 @@ let editingCell = null; // {table, date, field}
 function startEditCell(table, date, field){ editingCell = {table, date, field}; render(); }
 function cancelEditCell(){ editingCell = null; render(); }
 function saveEditCell(table, date, field, value){
+  if(!editingCell) return; // 2026-12-31-c: Esc로 취소하면 칸이 사라지면서 저장이 한 번 더 불려, 취소한 값이 저장되던 것 막기
   const arr = table==='inbody' ? state.inbody : table==='workout' ? state.workouts : state.meals;
   const rec = arr.find(r=>r.date===date);
   if(rec){
-    const num = value==='' ? null : Number(value);
-    rec[field] = (num===null || isNaN(num)) ? null : num;
+    const n = value==='' ? null : Number(value), next = (n===null || isNaN(n)) ? null : n;
+    if(next === (rec[field]==null || rec[field]==='' ? null : Number(rec[field]))){ editingCell = null; render(); return; } // 2026-12-31-c: 눌렀다 그냥 나오면 고친 것으로 치지 않음(채팅으로 막 올린 값을 옛 값이 이기지 않게)
+    rec[field] = next;
     rec.updatedAt = new Date().toISOString(); // 2026-10-04-a: 셀 직접 수정도 시각을 남겨, 자동 동기화의 pull 병합에서 서버 옛 값에 덮이지 않게 함
     const key = table==='inbody' ? LS_KEYS.inbody : table==='workout' ? LS_KEYS.workout : LS_KEYS.meal;
     saveArr(key, arr);
@@ -6888,7 +6914,15 @@ function unmarkDeleted_(category, key){
 function contentTombKey_(r, field){ return `k:${r.date}|${String(r[field]==null ? '' : r[field]).trim()}`; }
 function applyTombstones_(arr, deletedMap, keyFn){
   if(!deletedMap || !Object.keys(deletedMap).length) return arr;
-  return (arr||[]).filter(r => !deletedMap[keyFn(r)]);
+  return (arr||[]).filter(r => !tombBlocks_(deletedMap, keyFn(r), r));
+}
+// 2026-12-31-c: 삭제한 뒤에 다시 저장(또는 채팅으로 다시 올림)된 기록은 지우지 않는다. 예전엔 시각을 안 봐서, 지운 날짜에 다시 넣은 기록이
+// 동기화 때 서버의 옛 삭제 표시에 걸려 사라졌다. 쓸모가 끝난 표시는 함께 걷어 낸다(남겨 두면 나중에 다시 지울 때 서버가 '이미 처리한 삭제'로 봄).
+function tombBlocks_(deletedMap, key, r){
+  const del = deletedMap[key];
+  if(!del) return false;
+  if(exAtMs_(r && r.updatedAt) > exAtMs_(del)){ delete deletedMap[key]; return false; }
+  return true;
 }
 // pull 시점에 로컬·클라우드 deletedIds를 병합할 때 사용 — 키별로 더 최신(더 늦은) 삭제시각을 채택.
 function mergeDeletedMap_(localMap, cloudMap){
@@ -6915,8 +6949,9 @@ function syncPendingSinceLoad_(){
   try{ return localStorage.getItem(SYNC_OK_START_KEY_) || localStorage.getItem(LS_KEYS.lastautosync) || ''; }catch(e){ return ''; }
 }
 function pickNewerByUpdatedAt_(localRec, serverRec){
-  if(localRec.updatedAt && serverRec.updatedAt) return (localRec.updatedAt > serverRec.updatedAt) ? localRec : serverRec;
-  if(localRec.updatedAt && !serverRec.updatedAt && syncPendingSince_ && String(localRec.updatedAt) > String(syncPendingSince_)) return localRec;
+  // 2026-12-31-c: 글자가 아니라 실제 시각으로 비교(채팅은 '+09:00', 앱은 'Z' — 글자로 비교하면 채팅 쪽이 9시간 미래로 읽혀 앱 수정이 되돌아갔다)
+  if(localRec.updatedAt && serverRec.updatedAt) return (exAtMs_(localRec.updatedAt) > exAtMs_(serverRec.updatedAt)) ? localRec : serverRec;
+  if(localRec.updatedAt && !serverRec.updatedAt && syncPendingSince_ && exAtMs_(localRec.updatedAt) > exAtMs_(syncPendingSince_)) return localRec;
   return serverRec;
 }
 function mergeByDate_(existing, incoming, deletedMap){
@@ -6973,7 +7008,7 @@ function mergeWorkoutsByDate_(existing, incoming, deletedMap, matchField){
   }
   // id 또는 내용 키(날짜|이름) 중 하나라도 삭제 표시가 있으면 제외(2026-10-02-b).
   if(!deletedMap || !Object.keys(deletedMap).length) return merged;
-  return (merged||[]).filter(r => !deletedMap[r.id] && !deletedMap[contentTombKey_(r, field)]);
+  return (merged||[]).filter(r => { const a = tombBlocks_(deletedMap, r.id, r), b = tombBlocks_(deletedMap, contentTombKey_(r, field), r); return !a && !b; });
 }
 // 2026-07-16 추가: 식단도 운동처럼 하루 여러 건이 정상(아침/점심/저녁/간식)이었으나, 실제
 // 저장 로직(saveRecord)은 날짜당 1건(하루 총합)으로 관리하므로 mergeByDate_와 동일한 방식.
@@ -7206,7 +7241,7 @@ function recentWindow_(arr, cat){
 // 2026-12-04-a(앱3종 2차점검 B-2): 날짜가 14일보다 오래된 기록을 고치면 이 기기에만 남고 시트로 안 올라갔다(서버 점수·월 점검이 옛 값 사용).
 function editedRecent_(r){
   if(!r || !r.updatedAt) return false;
-  return String(r.updatedAt) >= new Date(Date.now() - SYNC_RECENT_DAYS*86400000).toISOString();
+  return exAtMs_(r.updatedAt) >= Date.now() - SYNC_RECENT_DAYS*86400000;
 }
 function pushWindowCutoff_(){
   const c = new Date(); c.setDate(c.getDate() - SYNC_RECENT_DAYS);
@@ -7403,6 +7438,7 @@ async function cloudSync(silent, opts){
       // 들어온 항목은 id가 비어있으므로, workouts와 동일하게 ensureWorkoutIds로 id를 채운다.
       state.sideEffects = mergeWorkoutsByDate_(state.sideEffects, data.sideEffects, state.deletedIds.sideEffects, 'symptom');
       ensureWorkoutIds(state.sideEffects);
+      saveArr(LS_KEYS.deletedIds, state.deletedIds); // 2026-12-31-c: 병합하면서 걷어 낸 옛 삭제 표시 반영
       saveArr(LS_KEYS.inbody, state.inbody); saveArr(LS_KEYS.workout, state.workouts); saveArr(LS_KEYS.meal, state.meals);
       saveArr(LS_KEYS.steps, state.steps);
       saveArr(LS_KEYS.waist, state.waist);
@@ -7851,11 +7887,11 @@ function revertFindScan_(){
         if(!rec || !rec.date || !rec.updatedAt) return;
         const cur = (state[cat]||[]).find(r => r && r.date === rec.date);
         if(!cur) return; // 지금 없는 날짜(삭제 등)는 건드리지 않음
-        if(cur.updatedAt && String(cur.updatedAt) >= String(rec.updatedAt)) return;
+        if(cur.updatedAt && exAtMs_(cur.updatedAt) >= exAtMs_(rec.updatedAt)) return;
         const diff = REVERT_FIELDS_[cat].some(f => String(cur[f]==null?'':cur[f]) !== String(rec[f]==null?'':rec[f]));
         if(!diff) return;
         const k = cat + '|' + rec.date;
-        if(!best[k] || String(rec.updatedAt) > String(best[k].rec.updatedAt)) best[k] = {cat, date: rec.date, rec, cur, backupAt: bk.savedAt};
+        if(!best[k] || exAtMs_(rec.updatedAt) > exAtMs_(best[k].rec.updatedAt)) best[k] = {cat, date: rec.date, rec, cur, backupAt: bk.savedAt};
       });
     });
   });
@@ -7900,7 +7936,25 @@ function getBackupHistory_(){
   const list = loadArr(LS_KEYS.backupHistory, []);
   return Array.isArray(list) ? list : [];
 }
+// 2026-12-31-c: 복원으로 값이 달라진 기록은 '지금 고친 것'으로 적는다. 예전엔 옛 수정 시각 그대로라 다음 동기화에서 시트 값이 이겨 복원이 조용히 취소됐다.
+// 백업 뒤에 이름을 바꾼 운동·부작용은 새 이름에 삭제 표시를 남겨 두 줄이 되지 않게 한다. 백업 뒤에 새로 넣은 기록은 지우지 않는다(다음 동기화 때 시트에서 다시 옴).
+function stampRestored_(cat, next, field){
+  const now = new Date().toISOString(), cur = Array.isArray(state[cat]) ? state[cat] : [];
+  const bare = r => { const o = Object.assign({}, r); delete o.updatedAt; delete o.id; return JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]])); };
+  const keyOf = r => field ? contentTombKey_(r, field) : r.date;
+  const out = (Array.isArray(next) ? next : []).filter(r => r && r.date), keys = new Set(out.map(keyOf));
+  return out.map(r => {
+    const c = cur.find(x => x && ((field && r.id && x.id===r.id) || keyOf(x)===keyOf(r)));
+    if(c && bare(c)===bare(r)) return Object.assign({}, r, {updatedAt: c.updatedAt || r.updatedAt});
+    if(c && field && !keys.has(keyOf(c))) markDeleted_(cat, keyOf(c));
+    const exDiff = cat==='inbody' && exclusionDecision_(c||{})!==exclusionDecision_(r);
+    return Object.assign({}, r, {updatedAt: now}, exDiff ? {excludeAt: now} : {});
+  });
+}
 function applyBackupSnapshot_(data){
+  data = Object.assign({}, data);
+  [['inbody'],['workouts','name'],['meals'],['steps'],['waist'],['sideEffects','symptom']].forEach(([c, f]) => { if(Array.isArray(data[c])) data[c] = stampRestored_(c, data[c], f); });
+  if(Array.isArray(data.favorites) && JSON.stringify(data.favorites)!==JSON.stringify(state.favorites)) touchFavoritesUpdatedAt_();
   if(Array.isArray(data.inbody)) state.inbody = data.inbody;
   if(Array.isArray(data.workouts)) state.workouts = data.workouts;
   if(Array.isArray(data.meals)) state.meals = data.meals;
@@ -7914,6 +7968,7 @@ function applyBackupSnapshot_(data){
   saveArr(LS_KEYS.inbody, state.inbody); saveArr(LS_KEYS.workout, state.workouts); saveArr(LS_KEYS.meal, state.meals);
   saveArr(LS_KEYS.steps, state.steps); saveArr(LS_KEYS.waist, state.waist);
   saveArr(LS_KEYS.mounjaroDoses, state.mounjaroDoses); saveArr(LS_KEYS.sideEffects, state.sideEffects); saveArr(LS_KEYS.favorites, state.favorites);
+  scheduleSaveSync_();
 }
 function manualBackupNow(){
   pushBackupHistory_(snapshotForBackup_(), '수동 백업', null);
@@ -7955,6 +8010,7 @@ function handleBackupFile(file){
     let data;
     try{ data = JSON.parse(reader.result); }
     catch(e){ alert('백업 파일을 읽지 못했습니다(파일 형식 오류): ' + e.message); return; }
+    if(!data || typeof data!=='object' || !['inbody','workouts','meals','steps','waist','sideEffects'].some(k => Array.isArray(data[k]))){ alert('이 앱의 백업 파일이 아니에요. 기록은 그대로예요.'); return; } // 2026-12-31-c
     if(!confirm('현재 기기의 데이터를 이 백업 파일 내용으로 전부 덮어씁니다. 되돌릴 수 없습니다 — 계속할까요?')) return;
     // 2026-09-19 추가(머니트레일 벤치마킹): 덮어쓰기 직전 현재 상태를 로컬 백업 히스토리에 자동
     // 저장 — 파일을 잘못 골라 복원해도 방금 전 상태로 다시 돌아갈 수 있게 함.
@@ -8090,7 +8146,7 @@ function renderModal(){
 function field(key,label,val){
   return `<div class="field"><label>${label}</label><input data-field="${key}" value="${val!=null?esc(val):''}" oninput="modalState.form['${key}']=this.value"></div>`;
 }
-function setKind(k){ modalState.kind=k; modalState.status='manual'; modalState.form={date:todayISO()}; modalState.error=''; modalState.exerciseRows = k==='workout' ? [{}] : []; modalState.workoutJsonText=''; refreshModal(); }
+function setKind(k){ modalState.editId=null; modalState.editDate=null; modalState.volDirty=false; modalState.origVolume=null; /* 2026-12-31-c: 수정하다 종류를 바꾸면 새 기록 — 안 비우면 고치던 운동을 덮어씀 */ modalState.kind=k; modalState.status='manual'; modalState.form={date:todayISO()}; modalState.error=''; modalState.exerciseRows = k==='workout' ? [{}] : []; modalState.workoutJsonText=''; refreshModal(); }
 function setManual(){ modalState.status='manual'; modalState.form={date:todayISO()}; if(modalState.kind==='workout' && !modalState.exerciseRows) modalState.exerciseRows=[{}]; refreshModal(); }
 function addExRow(){ modalState.exerciseRows = modalState.exerciseRows||[]; modalState.exerciseRows.push({}); modalState.volDirty = true; refreshModal(); }
 function removeExRow(i){ modalState.exerciseRows.splice(i,1); modalState.volDirty = true; refreshModal(); }
@@ -8106,14 +8162,36 @@ function origSetsVolume_(e){
 }
 function refreshModal(){ document.getElementById('modal-backdrop')?.remove(); renderModal(); }
 
+// 2026-12-31-c: 날짜는 YYYY-MM-DD로 맞춰 저장한다(2026-1-5 → 2026-01-05). 읽을 수 없는 날짜면 ''.
+function normDate_(v){
+  const m = /^\s*(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\.?\s*$/.exec(String(v==null ? '' : v)); if(!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2])-1, Number(m[3]), 12);
+  return (d.getMonth()===Number(m[2])-1 && d.getDate()===Number(m[3])) ? toLocalISO(d) : '';
+}
+const REC_NUM_FIELDS_ = {inbody:{weight:'체중',muscle:'골격근량',fat:'체지방량',fatPct:'체지방률',bmr:'기초대사량'}, meal:{calories:'칼로리',protein:'단백질',carbs:'탄수화물',creatine:'크레아틴'}, workout:{calories:'소모 칼로리',treadmillSteps:'걸음수',avgHR:'평균심박',durationMin:'소요시간',distanceKm:'거리'}};
+// 날짜를 바꿔 저장: 옛 날짜 기록은 삭제 보관함으로, 새 날짜에 이미 있던 기록도 보관함에 남긴다
+function moveDatedRec_(cat, from, to){
+  const old = state[cat].find(r => r.date===from);
+  trashPush_(cat, state[cat].find(r => r.date===to));
+  trashPush_(cat, old);
+  state[cat] = state[cat].filter(r => r.date!==from);
+  markDeleted_(cat, from);
+  return old;
+}
 function saveRecord(){
   const f = modalState.form;
   if(!f.date){ alert('날짜를 입력해주세요.'); return; }
+  const nd_ = normDate_(f.date);
+  if(!nd_){ alert('날짜를 2026-12-31처럼 적어 주세요.'); return; }
+  f.date = nd_;
+  const nf_ = REC_NUM_FIELDS_[modalState.kind] || {}, badNum_ = Object.keys(nf_).find(k => f[k]!=null && String(f[k]).trim()!=='' && num(f[k])===null);
+  if(badNum_){ alert(`${nf_[badNum_]} 칸은 숫자로 적어 주세요.`); return; } // 예전엔 읽지 못한 값이 말없이 빈칸으로 저장됨
+  const movedFrom_ = (modalState.editDate && modalState.editDate!==f.date) ? modalState.editDate : null;
   if(modalState.kind==='inbody'){
     // 2026-12-05-f: 빈 칸은 null(예전엔 0으로 저장됐음), 체중은 꼭 필요
     const rec = {date:f.date, weight:ibNum_(f.weight), muscle:ibNum_(f.muscle), fat:ibNum_(f.fat), fatPct:ibNum_(f.fatPct), bmr:ibNum_(f.bmr), updatedAt: new Date().toISOString()};
     if(rec.weight == null){ alert('체중을 입력해주세요.'); return; }
-    const prevRec_ = state.inbody.find(r=>r.date===rec.date);
+    const prevRec_ = movedFrom_ ? moveDatedRec_('inbody', movedFrom_, rec.date) : state.inbody.find(r=>r.date===rec.date);
     if(prevRec_){ ['exclude','excludeReason','excludeAt'].forEach(k=>{ if(prevRec_[k]!==undefined) rec[k]=prevRec_[k]; }); } // 2026-10-13: 수치를 고쳐도 제외 표시는 유지
     ibFormExtrasToRec_(f, rec, prevRec_); // 2026-12-05-f: 유형·추가 항목은 입력창 값(입력창에 없던 키는 기존 값 유지) — 예전엔 기존 유형이 새 값을 덮어써 바꿀 수 없었음
     state.inbody = [...state.inbody.filter(r=>r.date!==rec.date), rec];
@@ -8125,7 +8203,7 @@ function saveRecord(){
     // SPECIAL_DAY_KEYWORDS 참고). 이제 구조화된 필드로 명시적으로 남긴다.
     const rec = {date:f.date, calories:num(f.calories), protein:num(f.protein), carbs:f.carbs?num(f.carbs):null, note:f.description||f.note||'', specialDayType: f.specialDayType||null, creatine: (f.creatine!==''&&f.creatine!=null&&Number(f.creatine)>0) ? num(f.creatine) : (creatineGramsFromNote_(f.description||f.note)||null), updatedAt: new Date().toISOString()}; // 2026-09-25: creatine(g) 필드 추가(크레아틴 모니터링 A안)
     { // 2026-10-16: 추정치 포함 표시를 메모의 '추정' 단어가 아니라 구조화 필드(estimated, errorPct)로 저장. 기존에 값이 없던 기록은 체크 안 하면 null 유지
-      const prevM_ = state.meals.find(r=>r.date===rec.date) || {};
+      const prevM_ = (movedFrom_ ? moveDatedRec_('meals', movedFrom_, rec.date) : state.meals.find(r=>r.date===rec.date)) || {};
       const hadE_ = prevM_.estimated!==undefined && prevM_.estimated!==null;
       rec.estimated = f.estimated ? true : (hadE_ ? false : null);
       rec.errorPct = (f.errorPct!==''&&f.errorPct!=null&&Number(f.errorPct)>0) ? num(f.errorPct) : (prevM_.errorPct!=null ? prevM_.errorPct : null);
@@ -8173,6 +8251,8 @@ function saveRecord(){
     // 교체(수정)하거나, id가 없으면 새 항목으로 추가한다 — 같은 날짜의 다른 항목은 안 건드림.
     if(existingId){
       // 2026-10-16: 모달이 다루지 않는 기존 필드(추가 속성)가 저장 때 사라지지 않도록 기존 레코드 위에 덮어쓴다
+      const oldW_ = state.workouts.find(r => r.id===existingId);
+      if(oldW_) tombOldName_(oldW_, rec);
       state.workouts = state.workouts.map(r => r.id===existingId ? Object.assign({}, r, rec, rec.exercises ? {} : {exercises: undefined}) : r);
     } else {
       state.workouts = [...state.workouts, rec];
@@ -8197,6 +8277,11 @@ function saveRecord(){
 // 유산소 인정기준(평균심박105bpm↑ AND 20분↑)이 note 표현과 무관하게 자동 판정된다.
 // specialCondition: 'travel'|'poor_condition'|'equipment_limit'|'injury' 중 하나(해당 시).
 // id가 있고 기존 기록에 같은 id가 있으면 그 기록을 수정, 없으면 새 기록으로 추가한다.
+// 2026-12-31-c: 시트는 '날짜|이름'으로 줄을 찾으므로, 이름이나 날짜를 고치면 옛 줄에 삭제 표시를 남긴다 — 안 남기면 다음 동기화 때 옛 이름 줄이 돌아와 두 건이 됐다.
+function tombOldName_(oldW, rec){
+  const k = contentTombKey_(oldW, 'name');
+  if(k!==contentTombKey_(rec, 'name') && !state.workouts.some(r => r!==oldW && contentTombKey_(r, 'name')===k)) markDeleted_('workouts', k);
+}
 function importWorkoutJSON(){
   const el = document.getElementById('workout-json-input');
   const raw = (el ? el.value : (modalState.workoutJsonText||'')).trim();
@@ -8207,11 +8292,12 @@ function importWorkoutJSON(){
   const arr = Array.isArray(parsed) ? parsed : [parsed];
   if(!arr.length){ alert('빈 JSON이에요.'); return; }
   if(arr.some(r => !r || !r.date)){ alert('date(YYYY-MM-DD)가 없는 항목이 있어요. 모든 항목에 날짜가 필요해요.'); return; }
+  if(arr.some(r => !normDate_(r.date))){ alert('날짜가 2026-12-31 형식이 아닌 항목이 있어요.'); return; }
   let added = 0, updated = 0;
   arr.forEach(r => {
     const rec = {
       id: r.id || makeId('w'),
-      date: r.date,
+      date: normDate_(r.date),
       name: r.name || '',
       part: r.part || '',
       volume: r.volume || null,
@@ -8226,7 +8312,7 @@ function importWorkoutJSON(){
       updatedAt: new Date().toISOString(), // 2026-09-19 추가(머니트레일 벤치마킹): 필드(레코드) 단위 타임스탬프 우선 병합용
     };
     const idx = state.workouts.findIndex(w => w.id === rec.id);
-    if(idx >= 0){ state.workouts[idx] = rec; updated++; }
+    if(idx >= 0){ tombOldName_(state.workouts[idx], rec); state.workouts[idx] = rec; updated++; }
     else { state.workouts = [...state.workouts, rec]; added++; }
     unmarkDeleted_('workouts', rec.id); // 2026-09-19 추가: 삭제 의도 철회로 간주
     unmarkDeleted_('workouts', contentTombKey_(rec, 'name')); // 2026-10-02-b: 같은 날짜|이름으로 다시 저장하면 내용 키 tombstone도 해제
@@ -8402,7 +8488,7 @@ function inferPartFromName(name){
   const found = Object.keys(EXERCISE_PART_MAP).find(k => name.includes(k) || k.includes(name));
   return found ? EXERCISE_PART_MAP[found] : '';
 }
-function num(v){ const n = Number(v); return isNaN(n) ? null : n; }
+function num(v){ const n = Number(typeof v==='string' && /^\s*-?\d{1,3}(,\d{3})+(\.\d+)?\s*$/.test(v) ? v.replace(/,/g,'') : v); return isNaN(n) ? null : n; } // 2026-12-31-c: '2,100'도 2100으로
 
 render();
 // [2026-07-17 제거 → 2026-08-04 재도입 → 2026-08-04 머니트레일 벤치마킹 반영]
@@ -8437,6 +8523,7 @@ if((localStorage.getItem(LS_KEYS.cloudurl)||'').trim()){
 document.addEventListener('visibilitychange', () => {
   try{
     if(document.visibilityState !== 'visible') return;
+    dayTurnRender_();
     if(!(localStorage.getItem(LS_KEYS.cloudurl)||'').trim()) return;
     if(syncing || userIsEditing_()) return;
     const lastRaw = localStorage.getItem(LS_KEYS.lastautosync);
@@ -8455,6 +8542,7 @@ const SRV_LIGHT_KEY_ = 'brc_srvlight_v1';
 function pollSyncNow_(fromFocus){
   try{
     if(document.visibilityState !== 'visible') return;
+    dayTurnRender_();
     if(fromFocus !== true){ let ok_ = false; try{ ok_ = localStorage.getItem(SRV_LIGHT_KEY_) === '1'; }catch(e){} if(!ok_) return; }
     if(!(localStorage.getItem(LS_KEYS.cloudurl)||'').trim()) return;
     if(syncing || saveSyncPending_ || userIsEditing_()) return;
