@@ -779,4 +779,30 @@ add('근력일: 볼륨 "5,000kg"도 서버와 같이 근력으로 셈', [true, t
 add('표 직접 수정: 체중 비우기·0 이하는 저장 안 함, 다른 칸 비우기는 됨', [70, 70, 70.4, null], s23.cell);
 add('운동 수정·붙여넣기: 입력칸에 없는 값(rir)·세트 기록 유지', [2, 1], [s23.flat, s23.json]);
 
+// ㉔ 2026-12-31-f 잠·심박 그래프, 매달리기 초시계, 창 움직임·저장 ✓. 전부 가짜 예시.
+const s24 = await withApp('index.html', page => page.evaluate(async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms)), n = q => document.querySelectorAll(q).length, out = {};
+  const rows = sleepRows_([['2027-01-05', 300, 52], ['2027-01-01', 420, 50], ['2027-01-02', 480, null], ['2027-01-04', 360, 54], ['깨진 줄'], null]);
+  out.rows = [rows.map(r => r.min), rows.map(r => r.minMA), rows.map(r => r.hrMA)];
+  out.empty = [sleepRows_(null).length, /NaN|undefined|Infinity/.test(sleepCards_()), sleepDur_(419.6), sleepDur_(400)];
+  out.slot = [[{ sec: 30 }, { sec: '' }], [{ sec: 30 }], Array(6).fill({ sec: 9 })].map(hangSlot_);
+  state.workouts = []; state.tab = 'workout'; render();
+  auxSheet_(); auxSet_(0, 'reps', '7'); hangTimerOpen_(); hangTimerStop_(); const early = [!!hangTimer_, auxDraft_.hangs[0].sec];
+  hangTimer_.start = Date.now() - 41500; hangTimerStop_(); hangTimerOpen_(); history.back(); await wait(150);
+  out.timer = [early, auxDraft_.hangs.map(h => h.sec), auxDraft_.sets[0].reps, n('.hang-timer'), n('.ux-sheet')];
+  auxSave_(); clearTimeout(saveSyncTimer_); out.saved = [auxDaily_()[0].hangs, n('.save-note'), n('.ux-sheet')]; await wait(400); out.gone = n('.ux-out');
+  openModal('meal'); const moving = document.querySelector('.modal').getAnimations().length; setKind('workout'); out.modal = [moving, document.querySelector('.modal').getAnimations().length];
+  closeModal(); const closing = [n('.modal-backdrop'), n('.modal-out')]; openModal('meal'); out.reopen = [closing, n('.modal-backdrop'), n('.modal-out')]; closeModal(); await wait(400); out.left = n('.modal-out');
+  document.querySelectorAll('.save-note').forEach(x => x.remove()); const real = Storage.prototype.setItem; window.alert = () => {};
+  Storage.prototype.setItem = () => { throw new Error('가득 참'); }; openModal('meal'); modalState.form.calories = '1500'; saveRecord(); clearTimeout(saveSyncTimer_); Storage.prototype.setItem = real; out.full = n('.save-note');
+  return out;
+}));
+add('잠 그래프: 빈 밤은 빈칸, 7일 평균은 3밤 이상일 때만(심박 따로)', [[420, 480, null, 360, 300], [null, null, null, 420, 390], [null, null, null, null, 52]], s24.rows);
+add('잠 그래프: 기록이 없어도 열림 / 7시간·6시간 40분 표기', [0, false, '7시간', '6시간 40분'], s24.empty);
+add('초시계: 첫 빈 칸 → 새 칸 → 다 찼으면 없음', [1, 1, -1], s24.slot);
+add('초시계: 준비 중 누르면 무시, 41.5초 → 41초, 뒤로 가기는 초시계만 닫고 적던 값 유지', [[true, ''], [41, ''], '7', 0, 1], s24.timer);
+add('초시계로 적은 초가 저장되고 ✓ 표시, 창은 내려간 뒤 사라짐', [[[41], 1, 0], 0], [s24.saved, s24.gone]);
+add('입력 창: 열 때만 움직이고 종류를 바꿀 땐 그대로, 닫자마자 다시 열어도 하나', [[1, 0], [[0, 1], 1, 0], 0], [s24.modal, s24.reopen, s24.left]);
+add('저장공간이 가득 차 저장 못 하면 ✓를 띄우지 않음', 0, s24.full);
+
 report(results);

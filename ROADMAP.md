@@ -5,6 +5,7 @@
 > ❌ 제외 항목은 다시 제안하지 않는다.
 
 ## ✅ 완료 (코드 확인됨)
+- 잠·밤 최저 심박 그래프, 매달리기 초시계, 창·접힌 칸 움직임, 저장 ✓(앱 2026-12-31-f, `sleepCards_`·`hangTimerOpen_`·`sheetIn_`·`savedMark_`, 기준값 테스트 ㉔)
 - 버그 총점검 3차: 앱 화면 계산(앱 2026-12-31-e, `movingAverage`·`isGymDay_`·`saveEditCell`, 기준값 테스트 ㉓)
 - 버그 총점검 2차: 서버(Code.gs 2026-12-31a, `skipOlder`·`scorePend…`·`prevInbodyFields_`·`freshRead_`, 기준값 테스트 ㉒)
 - 버그 총점검 1차: 앱 저장·동기화(앱 2026-12-31-c, `tombBlocks_`·`tombOldName_`·`stampRestored_`·`normDate_`, 기준값 테스트 ㉑)
