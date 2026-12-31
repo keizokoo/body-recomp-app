@@ -697,7 +697,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-31-d (서버 버그 총점검 2차. 짝: Code.gs 2026-12-31a)';
+const APP_BUILD_VERSION = '2026-12-31-e (화면 계산 버그 총점검 3차. 짝: Code.gs 2026-12-31a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -791,7 +791,7 @@ function isGymDay_(w){
   if(isHomeTierEntry_(w)) return false;
   const part = String(w.part||'').trim();
   if(part==='' || part==='유산소' || part==='회복') return false;
-  const vol = Number(String(w.volume||'').replace(/,/g,'')), dur = Number(w.durationMin);
+  const vol = Number(String(w.volume||'').replace(/,|kg/g,'')), dur = Number(w.durationMin); // 2026-12-31-e: 앱이 적는 '5,000kg'도 읽음(서버 dsNum_과 같게)
   if(vol && vol>0) return true;
   if(Array.isArray(w.exercises) && w.exercises.length>0) return true;
   return !isNaN(dur) && dur>=30;
@@ -2058,6 +2058,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-31-e','화면 버그를 고쳤어요. 여행처럼 체중만 7번 넘게 이어 재면 홈 체지방률이 0.00%로 보이던 것, 걸음 칸이 빈 날이 하나라도 있으면 운동 화면이 안 열리던 것, 크레아틴만 적은 날에 null이 보이고 주 평균 칼로리가 낮아지던 것, 볼륨을 직접 적은 근력 기록이 앱에서만 횟수에 빠지던 것 등이에요. 점수 기준은 그대로예요.'],
   ['2026-12-31-d','서버 버그를 고쳤어요(Code.gs 2026-12-31a와 짝, 화면은 그대로). 두 기기가 거의 동시에 저장하면 늦게 온 옛 값이 새 값을 덮던 것, 체중만 잰 날 텔레그램에 이상한 글자가 나오던 것, 채팅 업로드 파일을 옮기지 못하면 1분마다 같은 알림이 오던 것 등이에요. 점수 기준은 그대로예요.'],
   ['2026-12-31-c','저장·동기화 버그를 고쳤어요. 지운 날짜에 다시 넣은 기록이 동기화 뒤 사라지던 것, 운동 이름을 고치면 옛 이름 기록이 다시 생기던 것, 채팅으로 올린 기록을 앱에서 고치면 옛 값으로 돌아가던 것, 백업 복원이 다음 동기화 때 취소되던 것 등이에요. 입력창은 2,100처럼 쉼표가 있어도 읽고, 없는 날짜는 저장하지 않아요. 점수 기준은 그대로예요.'],
   ['2026-12-31-b','앱을 열면 홈의 큰 숫자(체지방률·체중·골격근·체지방·주간 점수)가 0부터 올라가 멈추고, 주간 점수 만점이나 체지방률 목표에 새로 닿은 날 색종이가 한 번 터져요. 변화 → 그래프의 "처음부터 다시 보기"로 기록이 흘러가는 모습을 볼 수 있어요. 휴대폰 "동작 줄이기"가 켜져 있으면 결과만 보여요.'],
@@ -2549,10 +2550,12 @@ function lastWithMuscle(arr){
   return null;
 }
 function movingAverage(arr, key, win){
+  let held = null; // 2026-12-31-e: 창 안에 실측이 하나도 없으면(체중만 잰 날이 7번 이어짐) 0이 아니라 마지막 평균을 그대로 둔다 — 예전엔 체지방률이 0.00%로 보이고 목표 달성으로 읽혔다
   return arr.map((row,i) => {
     const slice = arr.slice(Math.max(0,i-win+1), i+1);
     const vals = slice.map(r=>r[key]).filter(v=>v!==null&&v!==undefined);
-    const avg = vals.reduce((a,b)=>a+b,0)/(vals.length||1);
+    const avg = vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : held;
+    held = avg;
     return {...row, [`${key}MA`]: avg};
   });
 }
@@ -2590,10 +2593,10 @@ function computeFatGoalStatus(ib){
   const ma14Last = ma14[ma14.length-1].fatPctMA;
   const goals = FAT_GOALS.map(g => {
     const totalDist = START_FAT_PCT - g.pct;
-    const progressed = Math.min(100, Math.max(0, ((START_FAT_PCT-ma7Last)/totalDist)*100));
-    const progressed14 = Math.min(100, Math.max(0, ((START_FAT_PCT-ma14Last)/totalDist)*100));
-    const ma7Done = ma7Last <= g.pct;
-    const ma14Done = ma14Last <= g.pct;
+    const progressed = ma7Last==null ? 0 : Math.min(100, Math.max(0, ((START_FAT_PCT-ma7Last)/totalDist)*100));
+    const progressed14 = ma14Last==null ? 0 : Math.min(100, Math.max(0, ((START_FAT_PCT-ma14Last)/totalDist)*100));
+    const ma7Done = ma7Last!=null && ma7Last <= g.pct;
+    const ma14Done = ma14Last!=null && ma14Last <= g.pct;
     // 2026-09-14 수정: last.fatPct가 null(체중전용 기록)이면 null<=g.pct가 항상 true로
     // 평가되어 목표 달성으로 잘못 표시되던 버그 수정 — null이면 판단 보류(false)
     const rawDone = (last.fatPct!==null && last.fatPct!==undefined && !isNaN(last.fatPct)) ? (last.fatPct <= g.pct) : false;
@@ -3843,7 +3846,7 @@ function openEditModal(kind, rec){
       modalState.origVolume = rec.volume;
       modalState.exerciseRows = rec.exercises.map(e => Array.isArray(e.sets)
         ? {name:e.name, part:e.part, _orig: JSON.parse(JSON.stringify(e))}
-        : {name:e.name, part:e.part, sets:e.sets, reps:e.reps, weight:e.weight});
+        : {name:e.name, part:e.part, sets:e.sets, reps:e.reps, weight:e.weight, _more: e});
       modalState.form = {date:rec.date, calories:rec.calories, note:rec.note, treadmillSteps:rec.treadmillSteps, avgHR:rec.avgHR, durationMin:rec.durationMin, distanceKm:rec.distanceKm, specialCondition:rec.specialCondition||'', ptSession:!!rec.ptSession};
     } else {
       modalState.volDirty = false; modalState.origVolume = null;
@@ -4086,8 +4089,8 @@ function computeInsights(){
     {icon:'dumbbell', label:'체중감량 대비 골격근 보존', value: muscleAssess.muscleLoss<=0 ? '유지/증가' : `비율 ${fmt(muscleAssess.ratio,2)}`, sub: muscleAssess.muscleLoss<=0 ? `골격근 ${fmt(muscleAssess.endMuscle,2)}kg(최근 7번 평균) — 감소 없음` : `골격근 -${fmt(muscleAssess.muscleLossPct,1)}% / 체중 -${fmt(muscleAssess.weightLossPct,1)}% · ${muscleAssess.label}(SURMOUNT-1 DEXA 실측 비율 0.51 기준)`, tone: muscleAssess.tone},
     {icon: maTrendDelta<=0?'down':'up', label:'최근 7일 체지방률 추세', value:`${maTrendDelta>=0?'+':''}${fmt(maTrendDelta,2)}%p`, sub:'이동평균 기준 (일일 노이즈 제외)', tone: maTrendDelta<=0?'good':'warn'},
     {icon:'award', label:'역대 최저 체중', value:`${fmt(minWeightEntry.weight)}kg`, sub:`${minWeightEntry.date}${isNewWeightRecord?' · 오늘 신기록 🏆':''}`, tone: isNewWeightRecord?'good':'neutral'},
-    {icon:'award', label:'역대 최저 체지방률', value:`${fmt(minFatPctEntry.fatPct)}%`, sub:`${minFatPctEntry.date}${isNewFatPctRecord?' · 오늘 신기록 🏆':''}`, tone: isNewFatPctRecord?'good':'neutral'},
-  ];
+    minFatPctEntry && {icon:'award', label:'역대 최저 체지방률', value:`${fmt(minFatPctEntry.fatPct)}%`, sub:`${minFatPctEntry.date}${isNewFatPctRecord?' · 오늘 신기록 🏆':''}`, tone: isNewFatPctRecord?'good':'neutral'},
+  ].filter(Boolean);
   return {insights, first, last, ma, goalStatus};
 }
 
@@ -4436,7 +4439,7 @@ function computeSmartAlerts(ib, meals, workouts, opts){
   if(meals.length >= 5){
     const _kt = kcalWeekTarget_(); const targetLow = _kt.low, targetHigh = _kt.high; // 2026-11-07: 주 평균 목표 밴드(운동 가산 포함)
     const sortedMealsDesc = [...meals].sort((a,b)=>b.date.localeCompare(a.date));
-    const normalMeals = sortedMealsDesc.filter(m=>!isSpecialDay(m));
+    const normalMeals = sortedMealsDesc.filter(m=>!isSpecialDay(m) && Number(m.calories)>0);
     const recent5 = normalMeals.slice(0,5);
     const excludedCount = recent5.length ? sortedMealsDesc.filter(m=>isSpecialDay(m) && m.date>=recent5[recent5.length-1].date).length : 0;
     const excludeNote = excludedCount>0 ? ` (질병/특이일 ${excludedCount}건은 제외하고 계산)` : '';
@@ -5048,7 +5051,7 @@ function computeStrengthsAndImprovements(ib, workouts, meals){
   const last7Dates = Array.from({length:7}, (_,i) => { const d=new Date(today+'T00:00:00'); d.setDate(d.getDate()-i); return toLocalISO(d); });
   const workoutDaysLast7 = last7Dates.filter(d => { const t=classifyDayType(workouts,d); return t && t.type!=='휴식'; }).length;
 
-  const recentMeals = [...meals].filter(m=>m.date<today).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10); // 오늘 중간 기록 제외
+  const recentMeals = [...meals].filter(m=>m.date<today && Number(m.calories)>0).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10); // 오늘 중간 기록·칼로리 없는 기록 제외
   const proteinRate = recentMeals.length ? (recentMeals.filter(m => (m.protein||0) >= proteinRuleFor_(m.date).targetLow).length / recentMeals.length * 100) : null;
 
   const calorieRate = (last.bmr && recentMeals.length) ? (recentMeals.filter(m => {
@@ -5508,7 +5511,7 @@ function renderWorkoutTab(){
     <section class="card">
       <div class="section-label good">${secNum('W4b')}걸음수</div>
       ${(() => {
-        const steps = [...state.steps].sort((a,b)=>b.date.localeCompare(a.date));
+        const steps = state.steps.filter(s=>s.steps!=null && s.steps!=='' && !isNaN(Number(s.steps))).map(s=>({...s, steps:Number(s.steps)})).sort((a,b)=>b.date.localeCompare(a.date)); // 2026-12-31-e: 걸음 칸이 빈 줄이 하나라도 있으면 운동 화면이 통째로 안 열리던 것
         // 2026-09-19 추가(20선 4번): 이전까지 steps는 클라우드 pull로만 채워지는 읽기 전용
         // 데이터였음 — 허리둘레 입력 폼과 동일한 패턴으로 날짜+걸음수 입력 UI 추가.
         const stepsInputRow = `<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:12px 0;">
@@ -5668,11 +5671,11 @@ function renderDashboard(view){
         <div class="hero-eyebrow"><span class="dot"></span>현재 상태</div>
               </div>
       <div class="sl-big" data-cnt="fatma">${fmt(goalStatus.ma7Last,2)}<span>%</span></div>
-      <div class="sl-cap">최근 7일 평균 · 시작보다 ${fmt(START_FAT_PCT-goalStatus.ma7Last)}%p 감소</div>
+      <div class="sl-cap">${goalStatus.ma7Last==null ? '체지방률 실측이 아직 없어요' : `최근 7일 평균 · 시작보다 ${fmt(START_FAT_PCT-goalStatus.ma7Last)}%p 감소`}</div>
       ${(() => {
         const gLo_ = Math.min(...NEW_FAT_GOALS_GAUGE.map(g=>g.pct)), gHi_ = Math.max(...NEW_FAT_GOALS_GAUGE.map(g=>g.pct));
         const span_ = START_FAT_PCT - gLo_;
-        const fill_ = Math.min(100, Math.max(0, (START_FAT_PCT - goalStatus.ma7Last) / span_ * 100));
+        const fill_ = goalStatus.ma7Last==null ? 0 : Math.min(100, Math.max(0, (START_FAT_PCT - goalStatus.ma7Last) / span_ * 100));
         const bandL_ = Math.min(100, Math.max(0, (START_FAT_PCT - gHi_) / span_ * 100));
         return `<div class="sl-track"><i style="width:${fill_.toFixed(1)}%"></i><u style="left:${bandL_.toFixed(1)}%; right:0"></u></div>
         <div class="sl-trackfoot"><span>시작 ${fmt(START_FAT_PCT)}%</span><span>목표 ${gLo_}~${gHi_}%</span></div>`;
@@ -6258,6 +6261,7 @@ function saveEditCell(table, date, field, value){
   if(rec){
     const n = value==='' ? null : Number(value), next = (n===null || isNaN(n)) ? null : n;
     if(next === (rec[field]==null || rec[field]==='' ? null : Number(rec[field]))){ editingCell = null; render(); return; } // 2026-12-31-c: 눌렀다 그냥 나오면 고친 것으로 치지 않음(채팅으로 막 올린 값을 옛 값이 이기지 않게)
+    if((next!==null && next<=0) || (next===null && table==='inbody' && field==='weight')){ editingCell = null; render(); alert(next===null ? '체중은 비울 수 없어요. 잘못 넣은 날은 오른쪽 삭제 버튼을 써 주세요.' : '0보다 큰 숫자로 적어 주세요.'); return; } // 2026-12-31-e: 입력창 저장과 같은 확인
     rec[field] = next;
     rec.updatedAt = new Date().toISOString(); // 2026-10-04-a: 셀 직접 수정도 시각을 남겨, 자동 동기화의 pull 병합에서 서버 옛 값에 덮이지 않게 함
     const key = table==='inbody' ? LS_KEYS.inbody : table==='workout' ? LS_KEYS.workout : LS_KEYS.meal;
@@ -6335,7 +6339,7 @@ function renderLog(){
   return previewRows('logWeeks', weekKeys, 2).map((wkKey, wkIdx) => {
     const wDates = weeks[wkKey].sort((a,b)=>b.localeCompare(a));
     const wInbody = wDates.map(d=>ib[d]).filter(Boolean);
-    const wMeals = wDates.filter(d=>d!==todayISO()).map(d=>ml[d]).filter(Boolean); // 오늘 중간 기록은 평균에서 제외
+    const wMeals = wDates.filter(d=>d!==todayISO()).map(d=>ml[d]).filter(m=>m && Number(m.calories)>0); // 오늘 중간 기록·칼로리 없는 기록(크레아틴만 적은 날)은 평균에서 제외
     const wWorkouts = wDates.map(d=>wk[d]).filter(Boolean);
     const avgCal = wMeals.length ? wMeals.reduce((s,m)=>s+(m.calories||0),0)/wMeals.length : null;
     const avgProtein = wMeals.length ? wMeals.reduce((s,m)=>s+(m.protein||0),0)/wMeals.length : null;
@@ -6357,7 +6361,7 @@ function renderLog(){
 /* 2026-12-27-j: 하루 두 줄. 누르면 자세한 내용과 수정·삭제(dayRow) */
 function dayLine_(date, i, wArr, m){
   const l1 = i ? `<b>${fmt(i.weight)}kg</b> · 골격근 ${fmt(i.muscle)} · ${fmt(i.fatPct)}%${isExcluded_(i)?' <span class="badge ex-badge">제외</span>':''}` : '<span class="dim">인바디 없음</span>';
-  const meal = m ? `${m.calories}kcal · 단 ${m.protein}g` : '식단 없음';
+  const meal = m ? (m.calories==null ? '칼로리 기록 없음' : `${m.calories}kcal · 단 ${m.protein==null?'—':m.protein+'g'}`) : '식단 없음';
   const work = wArr && wArr.length ? wArr.map(w=>esc(w.name||'')).join(', ') : '운동 없음';
   return `<div class="day-row ux-tap" style="grid-template-columns:56px 1fr auto;" role="button" tabindex="0" onclick="uxDaySheet_('${date}')" onkeydown="if(event.key==='Enter') uxDaySheet_('${date}')">
     <div class="day-date">${date.slice(5)}<span class="dow">${dowLabel(date)}</span></div>
@@ -6392,12 +6396,13 @@ function dayRow(date, i, wArr, m, prev){
   }
   let mlCol = `<span class="empty">기록 없음</span>`;
   if(m){
+    const noKcal_ = m.calories==null, noPro_ = m.protein==null; // 2026-12-31-e: 빈 값에 'null'·'목표 미달'이 붙던 것
     const isTodayRow_ = date === todayISO();   // 오늘 기록은 하루가 끝나기 전의 중간값이라 충족/부족을 판정하지 않음
     const calHit = target ? (m.calories<=target+80 && m.calories>=target-150) : null;
     const calLabel_ = target ? (m.calories>target+80 ? '목표 초과' : (m.calories<target-150 ? '목표 미달' : '목표 충족')) : '';
     const proHit = proteinTarget ? m.protein>=proteinTarget : null;
-    mlCol = `${m.calories}kcal${target?(isTodayRow_?`<span class="badge">기록 중</span>`:`<span class="badge ${calHit?'hit':'miss'}">${calLabel_}</span>`):''}
-      <br>단백질 ${m.protein}g${proteinTarget?(isTodayRow_?`<span class="badge">기록 중</span>`:`<span class="badge ${proHit?'hit':'miss'}">${proHit?'충분':'부족'}</span>`):''}${m.carbs?` · 탄수 ${m.carbs}g`:''}
+    mlCol = `${noKcal_ ? '칼로리 기록 없음' : m.calories+'kcal'}${target&&!noKcal_?(isTodayRow_?`<span class="badge">기록 중</span>`:`<span class="badge ${calHit?'hit':'miss'}">${calLabel_}</span>`):''}
+      <br>단백질 ${noPro_ ? '—' : m.protein+'g'}${proteinTarget&&!noPro_?(isTodayRow_?`<span class="badge">기록 중</span>`:`<span class="badge ${proHit?'hit':'miss'}">${proHit?'충분':'부족'}</span>`):''}${m.carbs?` · 탄수 ${m.carbs}g`:''}
       ${m.specialDayType?`<br><span class="badge miss">${esc(SPECIAL_DAY_LABELS[m.specialDayType]||m.specialDayType)}</span>`:''}
       ${mealCreatineG_(m)>0?`<br><span class="badge">💊 크레아틴 ${fmt(mealCreatineG_(m),0)}g</span>`:''}
       ${m.note?`<br><span class="dim">${esc(m.note)}</span>`:''}
@@ -8220,7 +8225,7 @@ function saveRecord(){
     if(validRows.length){
       const exercises = validRows.map(r => r._orig
         ? Object.assign({}, r._orig, {name:r.name.trim(), part:r.part||r._orig.part||inferPartFromName(r.name)})
-        : {name:r.name.trim(), part:r.part||inferPartFromName(r.name), sets:num(r.sets), reps:num(r.reps), weight:num(r.weight)});
+        : Object.assign({}, r._more, {name:r.name.trim(), part:r.part||inferPartFromName(r.name), sets:num(r.sets), reps:num(r.reps), weight:num(r.weight)})); // 2026-12-31-e: 입력칸에 없는 값(rir·메모 등) 유지
       // 2026-10-16: 배열형 종목은 세트별 합산, 평평한 종목은 기존 공식(무게×세트×횟수)
       const totalVol = exercises.reduce((s,e)=> s + (Array.isArray(e.sets) ? origSetsVolume_(e) : ((e.weight||0)*(e.sets||0)*(e.reps||0))), 0);
       const parts = [...new Set(exercises.map(e=>e.part).filter(Boolean))];
@@ -8312,8 +8317,10 @@ function importWorkoutJSON(){
       ptSession: !!r.ptSession, // 2026-09-19 추가(20선 16번)
       updatedAt: new Date().toISOString(), // 2026-09-19 추가(머니트레일 벤치마킹): 필드(레코드) 단위 타임스탬프 우선 병합용
     };
+    if(Array.isArray(r.exercises)) rec.exercises = r.exercises; // 2026-12-31-e: 붙여넣은 세트 기록이 말없이 빠지던 것
+    if(r.place) rec.place = r.place;
     const idx = state.workouts.findIndex(w => w.id === rec.id);
-    if(idx >= 0){ tombOldName_(state.workouts[idx], rec); state.workouts[idx] = rec; updated++; }
+    if(idx >= 0){ tombOldName_(state.workouts[idx], rec); state.workouts[idx] = Object.assign({}, state.workouts[idx], rec); updated++; }
     else { state.workouts = [...state.workouts, rec]; added++; }
     unmarkDeleted_('workouts', rec.id); // 2026-09-19 추가: 삭제 의도 철회로 간주
     unmarkDeleted_('workouts', contentTombKey_(rec, 'name')); // 2026-10-02-b: 같은 날짜|이름으로 다시 저장하면 내용 키 tombstone도 해제
