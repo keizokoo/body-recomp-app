@@ -569,4 +569,54 @@ const generic = await withApp('index.html', page => page.evaluate(() => {
 }));
 add('종목 없는 근력: 요일 판정·유산소만·마지막 근력·A/B 차례·부위 추정 없음', ['둘다', '유산소', '2027-01-08', 'B', 0], generic);
 
+// ㉑ 2026-12-31-c 버그 총점검(앱 저장·동기화). 전부 가짜 예시, 서버는 페이지 안의 가짜 시트(운동은 날짜|이름, 나머지는 날짜로 줄을 찾음).
+const fix = await withApp('index.html', page => page.evaluate(async () => {
+  window.confirm = () => true; const alerts = []; window.alert = m => { alerts.push(String(m)); };
+  const D = n => { const d = new Date(); d.setDate(d.getDate() - n); return toLocalISO(d); }, d0 = D(0), d1 = D(1);
+  const wait = ms => new Promise(r => setTimeout(r, ms)), CATS = ['inbody', 'workouts', 'meals', 'steps', 'waist', 'sideEffects'];
+  const srv = {};
+  const reset = () => { CATS.forEach(k => { srv[k] = []; state[k] = []; }); srv.deletedIds = {}; state.deletedIds = {}; [LS_KEYS.pushSizeMeta, LS_KEYS.lastPushHash].forEach(k => localStorage.removeItem(k)); };
+  window.fetch = async (u, o) => {
+    if (!(o && o.method === 'POST')) return new Response(JSON.stringify({ ok: true, ...srv, deletedIds: JSON.stringify(srv.deletedIds) }));
+    const b = JSON.parse(o.body), old = srv.deletedIds.workouts || {};
+    CATS.forEach(c => (b[c] || []).forEach(r => { const f = c === 'workouts' ? 'name' : null, i = srv[c].findIndex(x => x.date === r.date && (!f || x[f] === r[f])), v = { ...r }; delete v.id; if (i >= 0) srv[c][i] = v; else srv[c].push(v); }));
+    Object.keys((b.deletedIds || {}).workouts || {}).forEach(k => { if (k.startsWith('k:') && !old[k]) srv.workouts = srv.workouts.filter(w => `k:${w.date}|${w.name}` !== k); });
+    srv.deletedIds = b.deletedIds; return new Response('{"ok":true}');
+  };
+  localStorage.setItem(LS_KEYS.cloudurl, 'http://golden.local/api/x');
+  const sync = async () => { await cloudSync(true, { light: true }); clearTimeout(saveSyncTimer_); await wait(4); };
+  const save = (kind, form) => { openModal(kind); Object.assign(modalState.form, form); saveRecord(); };
+  const out = {};
+  const now = Date.now(), kst = new Date(now - 3600000 + 9 * 3600000).toISOString().replace('Z', '+09:00');
+  out.tz = mergeByDate_([{ date: d0, calories: 1900, updatedAt: new Date(now).toISOString() }], [{ date: d0, calories: 1500, updatedAt: kst }], {})[0].calories;
+  reset(); save('meal', { date: d0, calories: '1500', protein: '100' }); await sync(); deleteMealEntry(d0); await sync(); await sync(); const gone = state.meals.length;
+  save('meal', { date: d0, calories: '1800', protein: '120' }); await sync(); out.readd = [gone, state.meals.length, srv.meals[0].calories, Object.keys(srv.deletedIds.meals).length];
+  reset(); save('workout', { date: d0, name: '걷기 3km', part: '유산소' }); await sync(); editWorkoutById(state.workouts[0].id); modalState.form.name = '걷기 3.5km'; saveRecord(); await sync(); await sync();
+  out.rename = [state.workouts.map(w => w.name), srv.workouts.map(w => w.name)];
+  reset(); save('meal', { date: d1, calories: '1500', protein: '100' }); state.meals[0].items = [{ name: '예시', kcal: 1500 }]; await sync(); editMealByDate(d1); modalState.form.date = d0; saveRecord(); await sync();
+  out.move = [state.meals.map(m => m.date === d0), state.meals[0].items.length, trashActive_().some(x => x.cat === 'meals' && x.rec.date === d1)];
+  reset(); save('meal', { date: d0, calories: '1500', protein: '100' }); await sync(); const snap = snapshotForBackup_(), snapJ = JSON.parse(JSON.stringify(snap));
+  editMealByDate(d0); modalState.form.calories = '999'; saveRecord(); await sync(); applyBackupSnapshot_(snapJ); await sync(); out.restore = [state.meals[0].calories, srv.meals[0].calories];
+  reset(); save('workout', { date: d0, name: '예시 운동' }); editWorkoutById(state.workouts[0].id); setKind('workout'); modalState.form.name = '다른 운동'; saveRecord(); out.kind = state.workouts.map(w => w.name);
+  reset(); alerts.length = 0; save('meal', { date: '2026-1-5', calories: '2,100', protein: '100' }); const a1 = [state.meals[0].date, state.meals[0].calories];
+  save('meal', { date: '2026-02-30', calories: '1' }); save('meal', { date: d0, calories: '천오백' }); closeModal(); out.input = [a1, state.meals.length, alerts.length];
+  out.load = ['null', '{"a":1}', '[1', '[2]'].map(v => { localStorage.setItem('zz', v); return loadArr('zz', []); }); out.kept = localStorage.getItem('zz__broken');
+  out.dirty = [['waist', deleteWaistEntry], ['steps', deleteStepEntry]].map(([k, f]) => { saveSyncPending_ = false; state[k] = [{ date: d0, [k]: 80 }]; f(d0); clearTimeout(saveSyncTimer_); return saveSyncPending_; });
+  saveSyncPending_ = false; window.dispatchEvent(new Event('online')); clearTimeout(saveSyncTimer_); out.online = saveSyncPending_;
+  state.tab = 'dashboard'; render(); renderDay_ = d1; dayTurnRender_(); out.day = renderDay_ === d0;
+  state.inbody = [{ date: d0, weight: 70, updatedAt: 'x' }]; startEditCell('inbody', d0, 'weight'); cancelEditCell(); saveEditCell('inbody', d0, 'weight', '99'); const e1 = state.inbody[0].weight;
+  startEditCell('inbody', d0, 'weight'); saveEditCell('inbody', d0, 'weight', '70'); const e2 = state.inbody[0].updatedAt; startEditCell('inbody', d0, 'weight'); saveEditCell('inbody', d0, 'weight', '71'); clearTimeout(saveSyncTimer_); out.cell = [e1, e2, state.inbody[0].weight];
+  return out;
+}));
+add('동기화: 채팅(+09:00) 1시간 뒤 앱에서 고친 값이 이김', 1900, fix.tz);
+add('동기화: 지운 식단은 안 돌아오고, 같은 날 다시 넣은 식단은 안 사라짐', [0, 1, 1800, 0], fix.readd);
+add('동기화: 운동 이름을 고쳐도 옛 이름 줄이 돌아오지 않음(앱·시트)', [['걷기 3.5km'], ['걷기 3.5km']], fix.rename);
+add('수정 창에서 식단 날짜를 바꾸면 옮겨짐(구성 유지·옛 기록은 보관함)', [[true], 1, true], fix.move);
+add('백업 복원이 다음 동기화 뒤에도 유지됨', [1500, 1500], fix.restore);
+add('수정하다 종류를 바꾸면 새 기록(고치던 운동을 덮지 않음)', ['예시 운동', '다른 운동'], fix.kind);
+add('입력: 2026-1-5·2,100 바로잡고, 없는 날짜·글자 숫자는 저장 안 함', [['2026-01-05', 2100], 1, 2], fix.input);
+add('깨진 저장값은 빈 목록으로 열고 원래 글은 남김', [[[], [], [], [2]], '[1'], [fix.load, fix.kept]);
+add('허리·걸음 삭제도 바로 동기화 예약 / 인터넷 복귀 때 못 보낸 저장 재개 / 자정 넘기면 다시 그림', [[true, true], true, true], [fix.dirty, fix.online, fix.day]);
+add('표 칸: Esc 취소는 저장 안 함 / 안 고치면 수정 시각 그대로 / 고치면 저장', [70, 'x', 71], fix.cell);
+
 report(results);
