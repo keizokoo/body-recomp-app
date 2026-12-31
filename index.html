@@ -579,6 +579,14 @@ main{gap:14px; padding-top:10px;}
 .ux-today button:first-child{border-top:0;}
 .ux-clamp{max-height:5.2em; overflow:hidden;}
 .ux-more{margin-top:8px; min-height:40px; padding:0 14px; border:1px solid var(--border); border-radius:99px; background:var(--panel); color:var(--c-accent); font-weight:700; font-size:13px; cursor:pointer;}
+.party-box{position:fixed; inset:0; z-index:80; pointer-events:none; overflow:hidden;}
+.party-box i{position:absolute; width:8px; height:12px; border-radius:2px;}
+.party-note{position:fixed; z-index:81; left:50%; transform:translateX(-50%); bottom:calc(90px + env(safe-area-inset-bottom, 0px)); width:max-content; max-width:calc(100vw - 32px); pointer-events:none; background:var(--text); color:var(--panel); border-radius:999px; padding:10px 18px; font-size:14px; font-weight:600; text-align:center;}
+.rp-head{display:flex; justify-content:space-between; align-items:baseline; gap:8px;}
+.rp-row{margin-top:8px;}
+.rp-top{display:flex; justify-content:space-between; font-size:13px;}
+.rp-row svg.chart{width:100%; touch-action:auto; cursor:default;}
+@media print{.party-box, .party-note{display:none;}}
 .ux-sheet{position:fixed; inset:0; z-index:60; background:var(--backdrop); display:flex; align-items:flex-end; justify-content:center;}
 .ux-sheet>div{background:var(--panel); color:var(--text); width:100%; max-width:480px; max-height:85dvh; overflow:auto; border-radius:20px 20px 0 0; padding:18px 18px calc(18px + env(safe-area-inset-bottom));}
 .ux-line{display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid var(--border-soft); font-size:14px;}
@@ -689,7 +697,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-31-a (그래프 움직임·짚어 보기. 짝: Code.gs 2026-12-30a)';
+const APP_BUILD_VERSION = '2026-12-31-b (숫자 올라가기·달성 축하·변화 다시 보기. 짝: Code.gs 2026-12-30a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -2034,6 +2042,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-31-b','앱을 열면 홈의 큰 숫자(체지방률·체중·골격근·체지방·주간 점수)가 0부터 올라가 멈추고, 주간 점수 만점이나 체지방률 목표에 새로 닿은 날 색종이가 한 번 터져요. 변화 → 그래프의 "처음부터 다시 보기"로 기록이 흘러가는 모습을 볼 수 있어요. 휴대폰 "동작 줄이기"가 켜져 있으면 결과만 보여요.'],
   ['2026-12-31-a','화면을 열면 그래프 선이 왼쪽부터 그려지고 막대·점이 부드럽게 나타나요. 그래프를 짚거나 옆으로 옮기면 가장 가까운 날짜의 값이 보여요(휴대폰 "동작 줄이기"를 켜면 움직임 없이 바로 보여요).'],
   ['2026-12-30-b','종목 없이 "근력운동"으로만 적은 날도 요일 칸에 근력으로 보이고 "마지막 근력"에 반영돼요. 추천 세션 차례는 종목이 있는 직전 근력일로 정하고, 부위별 회복·볼륨은 그대로예요.'],
   ['2026-12-30-a','12/28 주부터 유산소는 인정 기록의 시간 합 150분이 만점이에요(20점, 비례). 30분 이상 또는 3km 이상이라는 인정 기준은 그대로이고, 이전 주 점수는 바뀌지 않아요. 서버 Code.gs 2026-12-30a.'],
@@ -3490,6 +3499,162 @@ function chartMotion_(){
 }
 window.addEventListener('beforeprint', () => { if(document.getAnimations) document.getAnimations().forEach(a => { try{ a.finish(); }catch(e){} }); });
 
+/* 2026-12-31-b: 숫자 올라가기·달성 축하·변화 다시 보기 — 보이는 방식만. 계산·저장 기록은 건드리지 않는다. 휴대폰 '동작 줄이기'면 결과만. */
+function reduceMotion_(){ return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+/* 숫자 올라가기: data-cnt 숫자는 앱을 연 뒤 처음 보일 때 한 번만 0에서 올라간다(동기화로 다시 그려져도 반복 없음) */
+const NUM_MS_ = 1000;
+const numStart_ = {};
+let numIO_ = null;
+function numMotion_(){
+  if(numIO_) numIO_.disconnect();
+  if(reduceMotion_() || !window.IntersectionObserver || document.hidden) return;
+  const waiting = new Map();
+  numIO_ = new IntersectionObserver(list => list.forEach(e => {
+    const w = e.isIntersecting && waiting.get(e.target);
+    if(!w) return;
+    waiting.delete(e.target); numIO_.unobserve(e.target);
+    numStart_[w.key] = Date.now();
+    numRun_(w);
+  }));
+  document.querySelectorAll('#app [data-cnt]').forEach(el => {
+    const key = el.getAttribute('data-cnt'), node = el.firstChild, started = numStart_[key];
+    if(started && Date.now() - started >= NUM_MS_) return;
+    if(!node || node.nodeType !== 3) return;
+    const final = node.nodeValue, m = final.trim().match(/^-?[\d,]+(\.(\d+))?$/);
+    if(!m) return;
+    const w = {key, node, final, value:Number(final.replace(/,/g,'')), dp:m[2] ? m[2].length : 0, comma:final.includes(',')};
+    node._final = final;
+    if(started){ numRun_(w); return; }
+    node.nodeValue = numText_(w, 0);
+    waiting.set(el, w);
+    numIO_.observe(el);
+  });
+}
+function numText_(w, v){ return v.toLocaleString('en-US', {minimumFractionDigits:w.dp, maximumFractionDigits:w.dp, useGrouping:w.comma}); }
+function numRun_(w){
+  const step = () => {
+    if(!w.node.isConnected) return;
+    const p = (Date.now() - numStart_[w.key]) / NUM_MS_;
+    if(p >= 1 || document.hidden){ w.node.nodeValue = w.final; return; } // 끝에는 원래 글자 그대로
+    w.node.nodeValue = numText_(w, w.value * (1 - Math.pow(1 - p, 3)));
+    requestAnimationFrame(step);
+  };
+  step();
+}
+function numFinish_(){ document.querySelectorAll('#app [data-cnt]').forEach(el => { const n = el.firstChild; if(n && n._final !== undefined) n.nodeValue = n._final; }); }
+window.addEventListener('beforeprint', numFinish_);
+document.addEventListener('visibilitychange', () => { if(document.hidden) numFinish_(); });
+
+/* 목표 달성 축하: 새로 닿은 날에만, 목표마다 한 번. 지난 달성은 날짜 조건에서 걸러진다 */
+const PARTY_KEY_ = 'brc_party_v1';
+function partyDaysAgo_(iso){ return Math.round((isoToMs_(todayISO()) - isoToMs_(String(iso).slice(0,10))) / 86400000); }
+function partyHits_(){
+  const out = [];
+  // 주간 점수 만점: 이번 주, 또는 지난주가 끝난 지 이틀 안(일요일 늦게 올린 기록)
+  (Array.isArray(state.weeklyScores) ? state.weeklyScores : []).forEach(r => {
+    if(!r || !r.date || !(Number(r.score) >= 100)) return;
+    const ago = partyDaysAgo_(r.date);
+    if(ago >= 0 && ago <= 8) out.push({id:'week:'+String(r.date).slice(0,10), text:'주간 점수 100점 만점!'});
+  });
+  // 체지방률 목표: 최근 7번 평균(goalBodyMA7_과 같은 계산)이 처음 닿은 날이 오늘·어제일 때
+  const rows = sortedInbody().filter(r => [r.weight, r.muscle, r.fat].every(v => v!==null && v!==undefined && v!=='' && !isNaN(v)));
+  for(let i = 2; i < rows.length; i++){
+    const w = rows.slice(Math.max(0, i-6), i+1);
+    const fp = w.filter(r => r.fatPct!==null && r.fatPct!==undefined && r.fatPct!=='' && !isNaN(r.fatPct));
+    const avg = k => w.reduce((s,r)=>s+Number(r[k]),0)/w.length;
+    const pct = fp.length===w.length ? fp.reduce((s,r)=>s+Number(r.fatPct),0)/fp.length : avg('fat')/avg('weight')*100;
+    if(pct > NEW_GOAL.fatPctHi) continue;
+    const ago = partyDaysAgo_(rows[i].date);
+    if(ago >= 0 && ago <= 1) out.push({id:'fatpct:'+NEW_GOAL.fatPctHi, text:`체지방률 목표 ${NEW_GOAL.fatPctHi}%에 닿았어요!`});
+    break;
+  }
+  return out;
+}
+function partyCheck_(){
+  if(document.hidden || modalState.open) return;
+  const hits = partyHits_();
+  if(!hits.length) return;
+  let done = [];
+  try{ done = JSON.parse(localStorage.getItem(PARTY_KEY_)) || []; }catch(e){}
+  const fresh = hits.filter(h => !done.includes(h.id));
+  if(!fresh.length) return;
+  try{ localStorage.setItem(PARTY_KEY_, JSON.stringify(done.concat(fresh.map(h=>h.id)).slice(-60))); }catch(e){ return; } // 저장이 안 되면 매번 터지므로 띄우지 않음
+  partyShow_(fresh.map(h => h.text).join(' · '));
+}
+function partyShow_(text){
+  const note = document.createElement('div');
+  note.className = 'party-note'; note.setAttribute('role','status'); note.textContent = text;
+  document.body.appendChild(note);
+  setTimeout(() => note.remove(), 4500);
+  if(reduceMotion_() || !Element.prototype.animate) return;
+  const box = document.createElement('div');
+  box.className = 'party-box'; box.setAttribute('aria-hidden','true');
+  document.body.appendChild(box);
+  const colors = ['#1d6b78','#f5a623','#e4572e','#4caf50','#5b8def','#c86dd7'];
+  const W = document.documentElement.clientWidth, H = window.innerHeight;
+  for(let i = 0; i < 90; i++){
+    const p = document.createElement('i');
+    const x = W/2, y = H*0.38, dx = (Math.random()-.5)*W*1.1, up = -(60 + Math.random()*H*0.3), turn = (Math.random()-.5)*900;
+    p.style.cssText = `left:${x}px; top:${y}px; background:${colors[i % colors.length]};`;
+    box.appendChild(p);
+    p.animate([
+      {transform:'translate(0,0) rotate(0deg)', opacity:1},
+      {transform:`translate(${dx*.7}px,${up}px) rotate(${turn*.5}deg)`, opacity:1, offset:.3},
+      {transform:`translate(${dx}px,${H*0.55}px) rotate(${turn}deg)`, opacity:0}
+    ], {duration:1700 + Math.random()*900, easing:'cubic-bezier(.2,.6,.4,1)', fill:'forwards'});
+  }
+  setTimeout(() => box.remove(), 2800);
+}
+document.addEventListener('visibilitychange', () => { if(!document.hidden) try{ partyCheck_(); }catch(e){} });
+
+/* 변화 다시 보기: 저장된 인바디(평균에서 뺀 날 제외)의 7일 평균을 처음부터 흘려 보여 준다 */
+const REPLAY_MS_ = 9000;
+const REPLAY_SERIES_ = [['weight','체중','kg','--c-weight'], ['muscle','골격근','kg','--c-muscle'], ['fat','체지방량','kg','--c-fat'], ['fatPct','체지방률','%','--c-fatpct']];
+function replayOpen_(){
+  const ib = sortedInbody();
+  if(ib.length < 2) return;
+  const series = REPLAY_SERIES_.map(([key,label,unit,color]) => {
+    const rows = ib.filter(r => r[key]!==null && r[key]!==undefined);
+    const map = Object.fromEntries(movingAverage(rows,key,7).filter(r=>r[key+'MA']!=null).map(r=>[r.date, r[key+'MA']]));
+    let last = null;
+    return {label, unit, at:ib.map(r => (last = map[r.date]!=null ? map[r.date] : last)), svg:lineChartSVG(ib, key, color, {h:78, maMap:map, unit})};
+  });
+  uxOpenSheet_(`<div class="rp-head"><b>다시 보기</b><span class="rp-date mono"></span></div>
+    <div class="dim" style="font-size:12px;">${esc(dLabel(ib[0].date))}부터 ${esc(dLabel(ib[ib.length-1].date))}까지 · 숫자는 7일 평균</div>
+    ${series.map(s => `<div class="rp-row"><div class="rp-top"><span>${s.label}</span><b class="mono"></b></div>${s.svg}</div>`).join('')}
+    <button type="button" class="btn btn-primary btn-sm rp-play" style="margin-top:10px; width:100%;"></button>`);
+  const sheet = document.querySelector('.ux-sheet'), btn = sheet.querySelector('.rp-play'), dateEl = sheet.querySelector('.rp-date');
+  const vals = sheet.querySelectorAll('.rp-top b'), still = reduceMotion_();
+  const NS = 'http://www.w3.org/2000/svg';
+  const rects = [...sheet.querySelectorAll('.rp-row svg')].map((svg,i) => {
+    svg.classList.remove('chart'); svg.classList.add('chart', 'rp-chart'); svg.removeAttribute('data-tip');
+    const clip = document.createElementNS(NS,'clipPath'), rect = document.createElementNS(NS,'rect');
+    clip.id = 'rpclip'+i; rect.setAttribute('x','0'); rect.setAttribute('y','0'); rect.setAttribute('height','200');
+    clip.appendChild(rect); svg.appendChild(clip);
+    const g = svg.querySelector('.m-draw'); if(g) g.setAttribute('clip-path', `url(#rpclip${i})`);
+    return rect;
+  });
+  let p = still ? 1 : 0, playing = false, from = 0;
+  const draw = () => {
+    const i = Math.round(p * (ib.length-1));
+    dateEl.textContent = dLabel(ib[i].date);
+    series.forEach((s,k) => { vals[k].textContent = s.at[i]!=null ? `${fmt(s.at[i], 2)}${s.unit}` : '–'; });
+    const x = p >= 1 ? 300 : 34 + p * (300-34-6); // lineChartSVG의 좌우 여백과 같게
+    rects.forEach(r => r.setAttribute('width', x.toFixed(1)));
+    btn.textContent = playing ? '❚❚ 멈춤' : p >= 1 ? '▶ 다시 보기' : '▶ 이어 보기';
+  };
+  const tick = () => {
+    if(!playing || !sheet.isConnected) return;
+    p = Math.min(1, (Date.now() - from) / REPLAY_MS_);
+    if(p >= 1) playing = false;
+    draw();
+    if(playing) requestAnimationFrame(tick);
+  };
+  const play = () => { if(p >= 1) p = 0; playing = true; from = Date.now() - p * REPLAY_MS_; draw(); requestAnimationFrame(tick); };
+  btn.onclick = () => { if(playing){ playing = false; draw(); } else play(); };
+  if(still){ btn.remove(); draw(); } else play();
+}
+
 /* 짚어 보기: svg는 data-tip([x,y,글]), 그 밖의 막대 묶음은 data-tipkids의 자식 data-t */
 let chartTipOn_ = null;
 function chartTipHide_(){
@@ -3570,6 +3735,8 @@ function render(){
   document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
   if(modalState.open) renderModal();
   try{ chartMotion_(); }catch(e){ console.error('그래프 움직임 실패', e); }
+  try{ numMotion_(); }catch(e){ console.error('숫자 효과 실패', e); }
+  try{ partyCheck_(); }catch(e){ console.error('달성 축하 실패', e); }
   uxBackGuard_();
   const af = document.querySelector('[data-autofocus="1"]');
   if(af){ af.focus(); af.select && af.select(); }
@@ -5475,7 +5642,7 @@ function renderDashboard(view){
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
         <div class="hero-eyebrow"><span class="dot"></span>현재 상태</div>
               </div>
-      <div class="sl-big">${fmt(goalStatus.ma7Last,2)}<span>%</span></div>
+      <div class="sl-big" data-cnt="fatma">${fmt(goalStatus.ma7Last,2)}<span>%</span></div>
       <div class="sl-cap">최근 7일 평균 · 시작보다 ${fmt(START_FAT_PCT-goalStatus.ma7Last)}%p 감소</div>
       ${(() => {
         const gLo_ = Math.min(...NEW_FAT_GOALS_GAUGE.map(g=>g.pct)), gHi_ = Math.max(...NEW_FAT_GOALS_GAUGE.map(g=>g.pct));
@@ -5487,9 +5654,9 @@ function renderDashboard(view){
       })()}
       <div class="dim" style="font-size:12px; margin-top:10px;">${last.date===todayISO() ? '오늘' : exShort_(last.date)} 측정${isExcluded_(last)?'(평균에서 제외)':''}</div>
       <div class="sl-tiles" style="grid-template-columns:repeat(3,1fr); margin-top:4px;">
-        <div class="sl-tile"><span>체중</span><b>${fmt(last.weight)}</b></div>
-        <div class="sl-tile"><span>골격근</span><b>${fmt(last.muscle)}</b></div>
-        <div class="sl-tile"><span>체지방</span><b>${fmt(last.fat)}</b></div>
+        <div class="sl-tile"><span>체중</span><b data-cnt="weight">${fmt(last.weight)}</b></div>
+        <div class="sl-tile"><span>골격근</span><b data-cnt="muscle">${fmt(last.muscle)}</b></div>
+        <div class="sl-tile"><span>체지방</span><b data-cnt="fat">${fmt(last.fat)}</b></div>
       </div>
       ${goalTrackerHtml_(true)}
     </section>
@@ -5518,6 +5685,7 @@ function renderDashboard(view){
     <section class="card">
       <div class="section-label good">${secNum('00c')}체성분 변화 · 이동평균 추세 <span class="dim" style="font-weight:500; text-transform:none; letter-spacing:0;">· 진한 선 = 7일 평균, 연한 선 = 매일 값, <span style="color:var(--c-waist)">주황 음영</span> = 크레아틴 복용일 (6/5 ~ 현재)</span></div>
       <p class="p-dim ex-statusline" style="margin-bottom:6px;">${esc(exclusionWindowText_())}</p>
+      ${ib.length>=2 ? `<button type="button" class="btn btn-sm no-print" style="margin-bottom:10px;" onclick="replayOpen_()">▶ 처음부터 다시 보기</button>` : ''}
       ${(() => {
         const maFat = movingAverage(ib, 'fatPct', 7);
         const maMuscle = movingAverage(ib, 'muscle', 7);
@@ -5774,7 +5942,7 @@ function renderWeeklyScoreCard(){
   const pill = t => `<span class="dim" style="font-size:12px; border:1px solid var(--border); border-radius:var(--radius-pill); padding:0 7px; line-height:18px;">${e(t)}</span>`;
   const head = cur && hasN(cur.score)
     ? `<div style="display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 6px; margin:2px 0 0;">
-        <span style="font-family:var(--font-display); font-size:30px; font-weight:var(--display-weight); line-height:1;">${fmt(cur.score)}</span>
+        <span style="font-family:var(--font-display); font-size:30px; font-weight:var(--display-weight); line-height:1;" data-cnt="wscore">${fmt(cur.score)}</span>
         <span class="dim" style="font-size:13px;">/ 100</span>
         <span class="dim" style="font-size:12px; margin-left:6px;">이번 주 ${e(md(thisWeek))}~${e(md(cur.weekEnd || thisWeek))}</span>
         ${cur.status ? pill(cur.status) : ''}
