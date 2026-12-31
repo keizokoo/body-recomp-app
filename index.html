@@ -247,6 +247,11 @@ main{padding-top:12px; display:flex; flex-direction:column; gap:26px;}
 .ch-title{font-size:12px; font-weight:600; color:var(--text-dim);}
 .ch-now{font-family:var(--font-mono); font-size:16px; font-weight:700;}
 svg.chart{width:100%; height:120px; display:block;}
+[data-tip], [data-tipkids]{touch-action:pan-y pinch-zoom; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none;}
+.chart-tip{position:fixed; z-index:70; pointer-events:none; max-width:calc(100vw - 12px); background:var(--text); color:var(--panel); font-size:12px; font-family:var(--font-body); line-height:1.4; padding:5px 9px; border-radius:8px;}
+line.m-mark{stroke:var(--text); stroke-width:1; opacity:.5; pointer-events:none;}
+circle.m-mark{fill:var(--panel); stroke:var(--text); stroke-width:1.8; pointer-events:none;}
+rect.m-mark{fill:none; stroke:var(--text); stroke-width:1; pointer-events:none;}
 .chart-axis text, text.chart-axis{fill:var(--text-faint); font-size:9px; font-family:var(--font-mono);}
 
 table.data-table{width:100%; border-collapse:collapse; font-size:13px;}
@@ -684,7 +689,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-30-b (종목 없는 근력 기록도 요일 칸·마지막 근력에 반영. 짝: Code.gs 2026-12-30a)';
+const APP_BUILD_VERSION = '2026-12-31-a (그래프 움직임·짚어 보기. 짝: Code.gs 2026-12-30a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -2029,6 +2034,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-31-a','화면을 열면 그래프 선이 왼쪽부터 그려지고 막대·점이 부드럽게 나타나요. 그래프를 짚거나 옆으로 옮기면 가장 가까운 날짜의 값이 보여요(휴대폰 "동작 줄이기"를 켜면 움직임 없이 바로 보여요).'],
   ['2026-12-30-b','종목 없이 "근력운동"으로만 적은 날도 요일 칸에 근력으로 보이고 "마지막 근력"에 반영돼요. 추천 세션 차례는 종목이 있는 직전 근력일로 정하고, 부위별 회복·볼륨은 그대로예요.'],
   ['2026-12-30-a','12/28 주부터 유산소는 인정 기록의 시간 합 150분이 만점이에요(20점, 비례). 30분 이상 또는 3km 이상이라는 인정 기준은 그대로이고, 이전 주 점수는 바뀌지 않아요. 서버 Code.gs 2026-12-30a.'],
   ['2026-12-28-a','워치 걷기를 중간에 멈췄다 걸으면 폰 걸음 기록으로 실제 걸은 시간을 계산해 등록해요. 3km 이상인데 속도가 모자라면 "판정 보류" 알림을 1번 보내요. 서버 Code.gs 2026-12-28a.'],
@@ -2287,9 +2293,12 @@ function bodyTypeScatterCard_(rowsAll){
   }).join('');
   const cDots = oldDots, iDots = winDots;
   const now = cur ? `<circle cx="${x(cur.weight).toFixed(1)}" cy="${y(cur.muscle).toFixed(1)}" r="4.6" fill="none" style="stroke:var(--text)" stroke-width="1.7"/><text x="${(x(cur.weight)+8).toFixed(1)}" y="${(y(cur.muscle)+3).toFixed(1)}" font-size="9" font-weight="700" style="fill:var(--text)">오늘 ${fmt(cur.weight,1)}/${fmt(cur.muscle,1)}</text>` : '';
+  const tips_ = shown.concat(winRows).map(r => [r.weight, r.muscle, `${exShort_(r.date)} · ${bodyTypeOf_(r)||'유형 미기록'} · 체중 ${fmt(r.weight,1)} · 골격근 ${fmt(r.muscle,1)}`])
+    .concat(cur ? [[cur.weight, cur.muscle, `오늘 · 체중 ${fmt(cur.weight,1)} · 골격근 ${fmt(cur.muscle,1)}`]] : [])
+    .map(p => [+x(p[0]).toFixed(1), +y(p[1]).toFixed(1), p[2]]);
   return `<div class="card chart-card">
     <div class="ch-head"><span class="ch-title">체중 × 골격근 <span class="dim" style="font-weight:500;">I/C 분포 · 월간 평가 구간 ${exShort_(win.start)}~${exShort_(win.end)} (${winRows.length}건)</span></span></div>
-    <svg class="chart" viewBox="0 0 ${w} ${h}" style="height:${h}px">${grid}${zone}${cDots}${iDots}${now}</svg>
+    <svg class="chart" viewBox="0 0 ${w} ${h}" style="height:${h}px" data-tip="${esc(JSON.stringify(tips_))}" data-tipxy="1">${grid}${zone}<g class="m-pop">${cDots}${iDots}${now}</g></svg>
     <div style="font-size:12px; color:var(--text-faint); margin-top:4px;"><span style="color:${BODYTYPE_I_COLOR_}">●</span> I자 · <span style="color:#6b7280">●</span> C자 · <span style="color:#9aa0a6">○</span> 유형 미기록 · 흐린 점 = 구간 이전 · 검은 원 = 오늘${hidden>0 ? ` · 체중 ${xmin}~${xmax}kg 밖 ${hidden}건은 표시 안 함` : ''}</div>
   </div>`;
 }
@@ -2867,13 +2876,14 @@ function pullSetBarsSvg_(ses, st){
   const mx = Math.max(12, ...ses.flatMap(s => s.det.map(x => x.reps)));
   const y = v => pt + (H-pt-pb)*(1-v/mx);
   const gw = (W-pl-6)/ses.length;
-  let o = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;" role="img" aria-label="세션별 세트 막대 그래프">`;
+  const tips_ = ses.map((s,i) => [+(pl+i*gw+gw/2).toFixed(1), pt, `${dLabel(s.date)} · ${s.det.map(x=>x.reps).join('·')}회${s.band ? ' · '+s.band+' 밴드' : ''}`]);
+  let o = `<svg class="pull-bars" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;" role="img" aria-label="세션별 세트 막대 그래프" data-tip="${esc(JSON.stringify(tips_))}">`;
   o += `<rect x="${pl}" y="${y(st.hi).toFixed(1)}" width="${W-pl-4}" height="${(y(st.lo)-y(st.hi)).toFixed(1)}" fill="var(--c-good-soft)"/>`;
   [[st.hi,-9],[st.lo,3]].forEach(([v,dy]) => { o += `<text x="${pl-4}" y="${(y(v)+(dy<0?9:3)).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--text-faint)">${v}</text>`; });
   if(mx>=12) o += `<line x1="${pl}" x2="${W-4}" y1="${y(12).toFixed(1)}" y2="${y(12).toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3"/><text x="${pl-4}" y="${(y(12)+3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--text-faint)">12</text>`;
   ses.forEach((s,i) => {
     const x0 = pl + i*gw + 4, n = Math.max(s.det.length,1), bw = (gw-8)/n;
-    s.det.forEach((x,j) => { const c = pullSetColor_(x); o += `<rect x="${(x0+j*bw).toFixed(1)}" y="${y(x.reps).toFixed(1)}" width="${Math.max(bw-2,2).toFixed(1)}" height="${((H-pb)-y(x.reps)).toFixed(1)}" rx="2" fill="${c.c}" opacity="${c.o}"/>`; });
+    s.det.forEach((x,j) => { const c = pullSetColor_(x); o += `<rect class="m-bar" x="${(x0+j*bw).toFixed(1)}" y="${y(x.reps).toFixed(1)}" width="${Math.max(bw-2,2).toFixed(1)}" height="${((H-pb)-y(x.reps)).toFixed(1)}" rx="2" fill="${c.c}" opacity="${c.o}"/>`; });
     o += `<text x="${(pl+i*gw+gw/2).toFixed(1)}" y="${H-12}" text-anchor="middle" font-size="8.5" fill="var(--text-dim)">${s.date.slice(5)}</text>`;
     if(i>0 && ses[i-1].band !== s.band){ const lx = pl+i*gw; o += `<line x1="${lx.toFixed(1)}" x2="${lx.toFixed(1)}" y1="${pt}" y2="${H-pb}" stroke="var(--c-accent)" stroke-dasharray="2 3"/><text x="${(lx+3).toFixed(1)}" y="${pt+8}" font-size="8" fill="var(--c-accent)">${esc(s.band||'밴드 없음')}</text>`; }
   });
@@ -3015,7 +3025,15 @@ function lineChartSVG(data, key, colorVar, opts={}){
     data.forEach((d,i) => { const v = opts.maMap[d.date]; if(v==null || d._ex){ st_ = false; return; } maPath_ += (st_?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1)+' '; st_ = true; });
   }
 
-  return `<svg class="chart" viewBox="0 0 ${w} ${h}"${opts.h ? ` style="height:${h}px"` : ''}>
+  const tipNum_ = v => opts.intFmt ? Math.round(v).toLocaleString('ko-KR') : fmt(v);
+  const tips_ = [];
+  data.forEach((d,i) => {
+    if(d[key]==null) return;
+    const ma = opts.maMap && !d._ex ? opts.maMap[d.date] : null;
+    tips_.push([+x(i).toFixed(1), +y(d[key]).toFixed(1), `${dLabel(d.date)} · ${tipNum_(d[key])}${opts.unit||''}${ma!=null ? ` · 7일 평균 ${fmt(ma,2)}` : ''}${d._ex ? ' (제외)' : ''}${d._today ? ' (집계 중)' : ''}`]);
+  });
+
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}"${opts.h ? ` style="height:${h}px"` : ''} data-tip="${esc(JSON.stringify(tips_))}">
     <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" style="stop-color:var(${colorVar})" stop-opacity="0.28"/>
       <stop offset="100%" style="stop-color:var(${colorVar})" stop-opacity="0"/>
@@ -3025,12 +3043,14 @@ function lineChartSVG(data, key, colorVar, opts={}){
     ${shadeSvg_}
     ${goalLine}
     ${vlines}
+    <g class="m-draw">
     ${opts.maMap ? '' : `<path d="${areaD}" fill="url(#${gid})" stroke="none"/>`}
     <path d="${pathD}" fill="none" style="stroke:var(${colorVar})" stroke-width="${opts.maMap?1.2:2.4}" ${opts.maMap?'opacity="0.4"':''} stroke-linejoin="round" stroke-linecap="round"/>
     ${maPath_ ? `<path d="${maPath_}" fill="none" style="stroke:var(${colorVar})" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
     ${pts.filter(p=>p && p[2]).map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="none" stroke="#9aa0a6" stroke-width="1.6"/>`).join('')}
     ${pts.filter(p=>p && !p[2] && p[3]).map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.6" fill="none" style="stroke:var(--c-warn)" stroke-width="1.5"/>`).join('')}
     ${pts.filter(p=>p && !p[2] && p[4]).map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4.2" fill="none" style="stroke:var(--c-outlier)" stroke-width="1.5" stroke-dasharray="1.5 1.5"/>`).join('')}
+    </g>
     ${xTicks}
   </svg>`;
 }
@@ -3419,6 +3439,105 @@ function HEADER_TEMPLATE(){
     </nav>
   `;
 }
+/* 2026-12-31-a: 그래프 움직임 — 화면을 열면 선은 왼쪽부터 그려지고 막대·점은 모양대로 나타남. 짚거나 옮기면 가장 가까운 날짜(항목)의 값.
+   숫자·계산·저장은 건드리지 않고 그린 뒤의 화면에만 붙인다. 같은 화면이 다시 그려지면(동기화 등) 처음부터 다시 움직이지 않는다. */
+const MOTION_SEL_ = 'svg.chart, svg.pull-bars, svg.cre-strip, .hg-bar, .sl-track, .sl-sbar, .home-prog, .rm-bar, .ws-items, .ws-trend';
+const MOTION_MS_ = 800;
+let motionView_ = '', motionSeen_ = {}, motionIO_ = null;
+function motionAnims_(g){
+  const out = [], opt = (delay, ms) => ({duration:ms||MOTION_MS_, delay:delay||0, easing:'cubic-bezier(.25,.7,.3,1)', fill:'backwards'});
+  const add = (el, frames, o) => { el.style.transformBox = 'fill-box'; const a = el.animate(frames, o); a.pause(); out.push(a); };
+  const growX = el => { el.style.transformOrigin = 'left center'; add(el, [{transform:'scaleX(0)'},{transform:'scaleX(1)'}], opt()); };
+  const wipe = el => add(el, [{clipPath:'inset(-12px 100% -12px -12px)'},{clipPath:'inset(-12px -12px -12px -12px)'}], opt(0, 1000));
+  if(g.matches('svg.chart')){
+    g.querySelectorAll('.m-draw').forEach(wipe);
+    g.querySelectorAll('.m-pop circle').forEach(c => { c.style.transformOrigin = 'center'; add(c, [{opacity:0, transform:'scale(0)'},{opacity:c.getAttribute('opacity')||1, transform:'scale(1)'}], opt((+c.getAttribute('cx')||0)*1.6, 450)); });
+  } else if(g.matches('.hg-bar, .sl-track, .home-prog, .rm-bar')){
+    g.querySelectorAll(':scope > i, :scope > .hg-fill, :scope > .rm-fill').forEach(growX);
+  } else if(g.matches('.sl-sbar')){
+    wipe(g);
+  } else {
+    g.querySelectorAll('.m-bar').forEach((b,i) => { b.style.transformOrigin = 'center bottom'; add(b, [{transform:'scaleY(0)'},{transform:'scaleY(1)'}], opt(Math.min(i*30, 500), 600)); });
+  }
+  return out;
+}
+function chartMotion_(){
+  chartTipHide_();
+  if(motionIO_) motionIO_.disconnect();
+  const view = state.tab + (state.tab==='change' ? ':'+(state.changeSeg||'graph') : '');
+  if(view !== motionView_){ motionView_ = view; motionSeen_ = {}; }
+  // 휴대폰 '동작 줄이기'가 켜져 있으면 바로 다 그려진 상태
+  if(!window.IntersectionObserver || !Element.prototype.animate || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  const waiting = new Map();
+  motionIO_ = new IntersectionObserver(list => list.forEach(e => {
+    const w = e.isIntersecting && waiting.get(e.target);
+    if(!w) return;
+    waiting.delete(e.target); motionIO_.unobserve(e.target);
+    motionSeen_[w.id] = Date.now();
+    w.anims.forEach(a => a.play());
+  }));
+  const count = {};
+  document.querySelectorAll('#app :is(' + MOTION_SEL_ + ')').forEach(g => {
+    const kind = g.getAttribute('class') || g.tagName, id = kind + '#' + (count[kind] = (count[kind]||0) + 1);
+    const started = motionSeen_[id];
+    if(started && Date.now() - started > 2000) return;
+    const anims = motionAnims_(g);
+    if(!anims.length) return;
+    if(started){ anims.forEach(a => { a.currentTime = Date.now() - started; a.play(); }); return; }
+    waiting.set(g, {id, anims});
+    motionIO_.observe(g);
+  });
+}
+window.addEventListener('beforeprint', () => { if(document.getAnimations) document.getAnimations().forEach(a => { try{ a.finish(); }catch(e){} }); });
+
+/* 짚어 보기: svg는 data-tip([x,y,글]), 그 밖의 막대 묶음은 data-tipkids의 자식 data-t */
+let chartTipOn_ = null;
+function chartTipHide_(){
+  document.querySelectorAll('.chart-tip, .m-mark').forEach(el => el.remove());
+  chartTipOn_ = null;
+}
+function chartTipShow_(box, ev){
+  let text = '';
+  if(chartTipOn_ !== box) chartTipHide_();
+  if(box.tagName.toLowerCase()==='svg'){
+    let pts; try{ pts = JSON.parse(box.getAttribute('data-tip')); }catch(e){ return; }
+    const ctm = box.getScreenCTM();
+    if(!pts.length || !ctm) return;
+    const at = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ctm.inverse());
+    const dist = box.hasAttribute('data-tipxy') ? p => (p[0]-at.x)**2 + (p[1]-at.y)**2 : p => Math.abs(p[0]-at.x);
+    const best = pts.reduce((a,b) => dist(b) < dist(a) ? b : a);
+    text = best[2];
+    box.querySelectorAll('.m-mark').forEach(el => el.remove());
+    const make = (tag, attrs) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); el.setAttribute('class','m-mark'); Object.keys(attrs).forEach(k => el.setAttribute(k, attrs[k])); box.appendChild(el); };
+    const vb = box.viewBox.baseVal;
+    if(box.classList.contains('cre-strip')) make('rect', {x:best[0]-2.5, y:.5, width:5, height:vb.height-1});
+    else {
+      if(!box.hasAttribute('data-tipxy')) make('line', {x1:best[0], x2:best[0], y1:6, y2:vb.height-14});
+      if(!box.classList.contains('pull-bars')) make('circle', {cx:best[0], cy:best[1], r:4.5});
+    }
+  } else {
+    let best = null, d = Infinity;
+    [...box.children].forEach(c => { const r = c.getBoundingClientRect(), dx = Math.abs(ev.clientX - (r.left + r.width/2)); const inside = ev.clientX>=r.left && ev.clientX<=r.right; if((inside ? 0 : dx) < d){ d = inside ? 0 : dx; best = c; } });
+    if(!best) return;
+    text = best.getAttribute('data-t') || '';
+  }
+  chartTipOn_ = box;
+  let tip = document.querySelector('.chart-tip');
+  if(!tip){ tip = document.createElement('div'); tip.className = 'chart-tip'; tip.setAttribute('role','status'); document.body.appendChild(tip); }
+  tip.textContent = text;
+  const r = box.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.max(6, Math.min(document.documentElement.clientWidth - tw - 6, ev.clientX - tw/2)) + 'px';
+  tip.style.top = (r.top - th - 4 > 4 ? r.top - th - 4 : r.bottom + 4) + 'px';
+}
+const chartTipBox_ = t => t && t.closest ? t.closest('[data-tip], [data-tipkids]') : null;
+['pointerdown','pointermove'].forEach(type => document.addEventListener(type, ev => {
+  const box = chartTipBox_(ev.target);
+  if(box) chartTipShow_(box, ev);
+  else if(type==='pointerdown' || ev.pointerType==='mouse') chartTipHide_();
+}, {passive:true}));
+document.addEventListener('pointercancel', chartTipHide_, {passive:true}); // 세로로 밀어 화면이 스크롤되면 값 창은 닫음
+window.addEventListener('scroll', () => { if(chartTipOn_) chartTipHide_(); }, {passive:true, capture:true});
+
 function render(){
   applyGoalOverrides_(); // 2026-09-18 추가(5-B): 자동계산 모드일 때 최신 체중 반영을 위해 매 렌더마다 재적용
   const app = document.getElementById('app');
@@ -3450,6 +3569,7 @@ function render(){
   // 같은 이유로 자동 동기화 등으로 render가 불릴 때마다 팝업이 겹겹이 쌓이던 것도 함께 해결.
   document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
   if(modalState.open) renderModal();
+  try{ chartMotion_(); }catch(e){ console.error('그래프 움직임 실패', e); }
   uxBackGuard_();
   const af = document.querySelector('[data-autofocus="1"]');
   if(af){ af.focus(); af.select && af.select(); }
@@ -5179,7 +5299,7 @@ function renderWorkoutTab(){
         const oldest = maxD!==null ? known.filter(r=>r.daysElapsed===maxD).map(r=>r.part).join('·') : '';
         const segs = BODY_PARTS.filter(p => partVol[p]>0);
         const barHtml = segs.length
-          ? `<div class="sl-sbar">${segs.map(p => `<i style="width:${pct(p)}%; background:${BODY_PART_COLOR[p]}"></i>`).join('')}</div><div class="sl-cap2">최근 21일 볼륨 비중 · ${segs.map(p => `<span style="color:${BODY_PART_COLOR[p]}">${p} ${pct(p)}%</span>`).join(' · ')}</div>`
+          ? `<div class="sl-sbar" data-tipkids>${segs.map(p => `<i data-t="${p} ${pct(p)}%" style="width:${pct(p)}%; background:${BODY_PART_COLOR[p]}"></i>`).join('')}</div><div class="sl-cap2">최근 21일 볼륨 비중 · ${segs.map(p => `<span style="color:${BODY_PART_COLOR[p]}">${p} ${pct(p)}%</span>`).join(' · ')}</div>`
           : `<div class="sl-cap2" style="margin-top:8px;">최근 21일 볼륨 기록 없음</div>`;
         const rowsT = recovery.map(r => `<tr><td style="text-align:left; font-family:var(--font-body);">${partDot(r.part)} ${r.part}</td><td style="text-align:left; font-family:var(--font-body);">${r.label}${r.assist?' · 보조':''}</td><td>${r.daysElapsed===null ? '기록 없음' : r.daysElapsed===0 ? '오늘' : r.daysElapsed+'일 전'}</td><td>${pct(r.part)}%</td></tr>`).join('');
         return `<div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap;"><b style="font-size:14px;">${sumTxt}</b><span class="dim" style="font-size:12px;">${oldest ? '가장 오래: '+oldest+' '+maxD+'일' : ''}</span></div>
@@ -5638,7 +5758,7 @@ function renderWeeklyScoreCard(){
   const thisWeek = toLocalISO(base);
   const cur = byWeek[thisWeek] || null;
   const parts = [['strength30','근력',30,'strengthDays',2,'회'], ['cardio20','유산소',20,'cardioDays',3,'회'], ['protein20','단백질',20,'protein120Days',5,'일'], ['record10','기록',10,'recordDays',6,'일'], ['calories20','칼로리',20,null,0,'']];
-  const items = `<div style="display:grid; grid-template-columns:repeat(5,1fr); gap:6px; align-items:end;">` + parts.map(([k,label,max,ck,cmax,unit]) => {
+  const items = `<div class="ws-items" style="display:grid; grid-template-columns:repeat(5,1fr); gap:6px; align-items:end;">` + parts.map(([k,label,max,ck,cmax,unit]) => {
     const ok = !!cur && hasN(cur[k]);
     const v = ok ? Number(cur[k]) : 0;
     const pct = ok ? Math.max(0, Math.min(100, v / max * 100)) : 0;
@@ -5646,7 +5766,7 @@ function renderWeeklyScoreCard(){
     const sub = !cur ? '' : byMin ? `${Math.floor(Number(cur.cardioMin) + 1e-6)}/${CARDIO_MIN_RULE_.weekMin}분` : (ck ? (hasN(cur[ck]) ? `${cur[ck]}/${cmax}${unit}` : '') : (hasN(cur.avgKcal) ? `${Number(cur.avgKcal).toLocaleString()}kcal` : ''));
     return `<div title="${e(label)} ${ok ? fmt(v) : '–'}/${max}" style="display:flex; flex-direction:column; align-items:center; gap:3px; min-width:0;">
       <span style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-size:12px; white-space:nowrap;${ok ? '' : ' opacity:.5;'}">${ok ? fmt(v) : '–'}<span class="dim">/${max}</span></span>
-      <div style="width:100%; max-width:34px; height:40px; border-radius:8px; background:var(--c-track); overflow:hidden; display:flex; align-items:flex-end;"><div style="width:100%; height:${pct}%; background:var(--c-accent);"></div></div>
+      <div style="width:100%; max-width:34px; height:40px; border-radius:8px; background:var(--c-track); overflow:hidden; display:flex; align-items:flex-end;"><div class="m-bar" style="width:100%; height:${pct}%; background:var(--c-accent);"></div></div>
       <span style="font-size:12px; white-space:nowrap;">${e(label)}</span>
       <span class="dim" style="font-size:12px; white-space:nowrap;">${e(sub)}</span>
     </div>`;
@@ -5668,9 +5788,9 @@ function renderWeeklyScoreCard(){
   const bars = recent.map(r => {
     const d = String(r.date).slice(0,10), has = hasN(r.score), isCur = d === thisWeek;
     const h = has ? Math.max(3, Math.round(Number(r.score) / 100 * 34)) : 3;
-    return `<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:3px; min-width:0;">
+    return `<div data-t="${esc(`${isCur ? '이번 주' : md(d)+' 주'} · ${has ? fmt(r.score)+'점' : '점수 없음'}`)}" style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:3px; min-width:0;">
       <div style="font-size:12px; font-family:var(--font-mono); ${has ? '' : 'opacity:.45;'}">${has ? fmt(r.score) : '–'}</div>
-      <div style="width:70%; max-width:26px; height:${h}px; border-radius:6px 6px 2px 2px; background:${has ? (isCur ? 'var(--grad-1)' : 'var(--c-accent)') : 'var(--c-track)'}; opacity:${has && !isCur ? 0.5 : 1};"></div>
+      <div class="m-bar" style="width:70%; max-width:26px; height:${h}px; border-radius:6px 6px 2px 2px; background:${has ? (isCur ? 'var(--grad-1)' : 'var(--c-accent)') : 'var(--c-track)'}; opacity:${has && !isCur ? 0.5 : 1};"></div>
       <div class="dim" style="font-size:12px;${isCur ? ' font-weight:700;' : ''}">${isCur ? '이번 주' : e(md(d))}</div>
     </div>`;
   }).join('');
@@ -5682,7 +5802,7 @@ function renderWeeklyScoreCard(){
       <div style="display:flex; justify-content:space-between; align-items:baseline; margin:10px 0 2px;">
         <span class="dim" style="font-size:12px;">최근 6주 추이</span>
       </div>
-      <div style="display:flex; align-items:flex-end; gap:4px;">${bars}</div>
+      <div class="ws-trend" data-tipkids style="display:flex; align-items:flex-end; gap:4px;">${bars}</div>
       <div style="margin-top:10px;">${uxFold_('scoreRule', '세는 기준', `<div class="dim" style="font-size:12px; margin-top:6px;">근력 주 2회·유산소(30분↑ 또는 3km↑ 기록) ${cur && cur.date && !cardioByMin_(cur.date) ? '주 3회' : '주 150분'}·단백질 ${proteinRuleFor_(cur && cur.date ? cur.date : todayISO()).low}g↑ 5일·기록 6일·주 평균 ${cur && hasN(cur.kcalTarget) ? (Number(cur.kcalTarget)-KCAL_BAND_HALF).toLocaleString()+'~'+(Number(cur.kcalTarget)+KCAL_BAND_HALF).toLocaleString() : '1,900~2,200'}kcal(운동 많은 주는 가산)이면 만점이에요. 탄수·기초대사는 점수에 쓰지 않아요.</div>`)}</div>
     </section>`;
 }
@@ -5807,8 +5927,9 @@ function creatineStripSVG_(map, todayIso){
   const DAYS = 60, W = 300, H = 14, bw = (W-4)/DAYS;
   const startIso = isoAddDays_(todayIso, -(DAYS-1));
   let bars = '';
-  for(let i=0;i<DAYS;i++){ const iso = isoAddDays_(startIso, i); if(map[iso]) bars += `<rect x="${(2+i*bw).toFixed(1)}" y="0" width="${(bw-1).toFixed(1)}" height="${H}" rx="1.5" fill="var(--c-waist)"><title>${iso} 크레아틴 ${map[iso]}g</title></rect>`; }
-  return {svg:`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%; height:${H}px; display:block;" role="img" aria-label="최근 60일 크레아틴 복용 띠">${bars}</svg>`, startIso};
+  const tips_ = [];
+  for(let i=0;i<DAYS;i++){ const iso = isoAddDays_(startIso, i); tips_.push([+(2+i*bw+bw/2).toFixed(1), H/2, `${dLabel(iso)} · ${map[iso] ? '크레아틴 '+map[iso]+'g' : '복용 기록 없음'}`]); if(map[iso]) bars += `<rect class="m-bar" x="${(2+i*bw).toFixed(1)}" y="0" width="${(bw-1).toFixed(1)}" height="${H}" rx="1.5" fill="var(--c-waist)"><title>${iso} 크레아틴 ${map[iso]}g</title></rect>`; }
+  return {svg:`<svg class="cre-strip" data-tip="${esc(JSON.stringify(tips_))}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%; height:${H}px; display:block;" role="img" aria-label="최근 60일 크레아틴 복용 띠">${bars}</svg>`, startIso};
 }
 // 2026-12-27-h: 허리둘레는 전체 폭 섹션 대신 체성분 그래프 격자의 1칸 카드(크레아틴 복용 옆).
 function renderWaistCard_(){
@@ -5823,7 +5944,7 @@ function renderWaistCard_(){
         <input type="number" step="0.1" id="waistValueInput" placeholder="cm" style="width:80px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:var(--font-mono); color:var(--text); background:var(--panel-alt);">
         <button onclick="addWaistEntry()" class="btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:var(--c-waist); color:#fff; font-weight:600; cursor:pointer;">추가</button>
       </div>
-      ${state.waist.length ? lineChartSVG(sorted, 'waist', '--c-waist', {}) : `<div class="empty-state">아직 기록된 허리둘레가 없어요. 위에서 날짜와 cm를 입력해 추가해보세요.</div>`}
+      ${state.waist.length ? lineChartSVG(sorted, 'waist', '--c-waist', {unit:'cm'}) : `<div class="empty-state">아직 기록된 허리둘레가 없어요. 위에서 날짜와 cm를 입력해 추가해보세요.</div>`}
       ${(() => {
         // 2026-09-19 추가(20선 6번): 체지방량(kg) 변화 방향과 허리둘레 변화 방향 교차검증 카드.
         const wfx = computeWaistFatCrossCheck();
@@ -5917,7 +6038,7 @@ function chartCard(title, data, key, unit, colorVar, goal, vlines, dispOpts){
   const nowTxt = nowVal==null ? '—' : (dispOpts.intFmt ? Math.round(nowVal).toLocaleString('ko-KR') : fmt(nowVal));
   return `<div class="card chart-card">
     <div class="ch-head"><span class="ch-title">${title}</span><span class="ch-now mono" style="color:var(${colorVar})">${nowTxt}${unit}</span></div>
-    ${lineChartSVG(data, key, colorVar, {goal, vlines})}
+    ${lineChartSVG(data, key, colorVar, {goal, vlines, unit, intFmt:dispOpts.intFmt})}
     ${data.some(d=>d._alc && !d._ex && d[key]!=null) ? `<div style="font-size:12px; color:var(--text-faint); margin-top:4px;"><span style="color:var(--c-warn)">◯</span> 음주 다음날 — 수분·나트륨 영향으로 높게 나올 수 있어요</div>` : ''}
     ${data.some(d=>d._outlier && !d._ex && d[key]!=null) ? `<div style="font-size:12px; color:var(--text-faint); margin-top:4px;"><span style="color:var(--c-outlier)">◇</span> 이상치 — 직전 ${STEP_OUTLIER_WINDOW_DAYS_}일 중앙값의 ${Math.round(STEP_OUTLIER_RATIO_*100)}% 이하로 낮은 날(표시만, 평균·점수 계산에는 그대로 포함)</div>` : ''}
   </div>`;
@@ -5929,7 +6050,7 @@ function chartCardMA_(title, data, key, unit, colorVar, goal, maMap, extra){
   const nowMA = keys.length ? maMap[keys[keys.length-1]] : null;
   return `<div class="card chart-card">
     <div class="ch-head"><span class="ch-title">${title} <span class="dim" style="font-weight:500;">7일 평균</span></span><span class="ch-now mono" style="color:var(${colorVar})">${nowMA!=null ? fmt(nowMA,2) : '—'}${unit}</span></div>
-    ${lineChartSVG(data, key, colorVar, {goal, maMap, h:94, shadeMap: extra.shadeMap})}
+    ${lineChartSVG(data, key, colorVar, {goal, maMap, unit, h:94, shadeMap: extra.shadeMap})}
     ${data.some(d=>d._alc && !d._ex && d[key]!=null) ? `<div style="font-size:12px; color:var(--text-faint); margin-top:4px;"><span style="color:var(--c-warn)">○</span> 음주 다음날</div>` : ''}
   </div>`;
 }
