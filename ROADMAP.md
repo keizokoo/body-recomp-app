@@ -5,6 +5,7 @@
 > ❌ 제외 항목은 다시 제안하지 않는다.
 
 ## ✅ 완료 (코드 확인됨)
+- 버그 총점검 2차: 서버(Code.gs 2026-12-31a, `skipOlder`·`scorePend…`·`prevInbodyFields_`·`freshRead_`, 기준값 테스트 ㉒)
 - 버그 총점검 1차: 앱 저장·동기화(앱 2026-12-31-c, `tombBlocks_`·`tombOldName_`·`stampRestored_`·`normDate_`, 기준값 테스트 ㉑)
 - 숫자 올라가기·목표 달성 축하·변화 다시 보기(앱 2026-12-31-b, `numMotion_`·`partyCheck_`·`replayOpen_`)
 - 그래프 움직임·짚어 보기(앱 2026-12-31-a, `chartMotion_`): 선·산점도·친업·크레아틴·가로 막대·주간 점수 막대

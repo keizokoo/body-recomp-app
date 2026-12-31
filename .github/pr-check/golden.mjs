@@ -619,4 +619,132 @@ add('깨진 저장값은 빈 목록으로 열고 원래 글은 남김', [[[], []
 add('허리·걸음 삭제도 바로 동기화 예약 / 인터넷 복귀 때 못 보낸 저장 재개 / 자정 넘기면 다시 그림', [[true, true], true, true], [fix.dirty, fix.online, fix.day]);
 add('표 칸: Esc 취소는 저장 안 함 / 안 고치면 수정 시각 그대로 / 고치면 저장', [70, 'x', 71], fix.cell);
 
+// ㉒ 2026-12-31-d 버그 총점검(서버). 가짜 시트·속성·드라이브·텔레그램 위에서 Code.gs를 통째로 돌린다(전부 가짜 예시).
+const fakeServer = () => {
+  const f = { sheets: {}, props: { TELEGRAM_BOT_TOKEN: 'x', TELEGRAM_CHAT_ID: '1' }, msgs: [], locks: 0, maxLocks: 0, lockFree: true, unlockedWrites: 0, watchLock: false, inbox: [], done: [], moveFails: 0, onLock: null, backup: [] };
+  const wrote = () => { if (f.watchLock && !f.locks) f.unlockedWrites++; };
+  const mk = name => {
+    const s = { v: [] }, pad = (r, c) => { while (s.v.length < r) s.v.push([]); s.v.forEach(x => { while (x.length < c) x.push(''); }); };
+    const width = () => Math.max(1, ...s.v.map(r => r.length));
+    return Object.assign(s, {
+      getName: () => name, getLastRow: () => s.v.length, getLastColumn: () => s.v.length ? width() : 0, getMaxRows: () => 1000, insertRowsAfter() {}, setFrozenRows() {},
+      getDataRange: () => s.getRange(1, 1, Math.max(1, s.v.length), width()),
+      appendRow: r => { wrote(); s.v.push(r.slice()); }, deleteRow: n => { wrote(); s.v.splice(n - 1, 1); }, clearContents: () => { wrote(); s.v = []; },
+      getRange: (r, c, nr = 1, nc = 1) => ({
+        getValues: () => { pad(r + nr - 1, c + nc - 1); return s.v.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)); },
+        getValue: () => (s.v[r - 1] || [])[c - 1], setNumberFormat() {},
+        setValue: x => { wrote(); pad(r, c); s.v[r - 1][c - 1] = x; }, setValues: m => { wrote(); pad(r + m.length - 1, c + m[0].length - 1); m.forEach((x, i) => x.forEach((y, j) => { s.v[r - 1 + i][c - 1 + j] = y; })); },
+        clearContent: () => { wrote(); for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (s.v[r - 1 + i]) s.v[r - 1 + i][c - 1 + j] = ''; while (s.v.length && s.v[s.v.length - 1].every(x => x === '')) s.v.pop(); },
+      }) });
+  };
+  const ss = { getSheetByName: n => f.sheets[n] || null, insertSheet: n => (f.sheets[n] = mk(n)), getSheets: () => Object.values(f.sheets), getId: () => 'ss' };
+  const iter = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; };
+  const file = (name, text, box) => { const x = { name, text, trashed: false, getId: () => 'id-' + name, getName: () => name, getDateCreated: () => new Date(), getLastUpdated: () => new Date(1e12), getBlob: () => ({ getDataAsString: () => text }), setDescription() {}, setTrashed: t => { x.trashed = t; },
+    moveTo: () => { if (f.moveFails > 0) { f.moveFails--; throw new Error('Service error: Drive'); } box.splice(box.indexOf(x), 1); f.done.push(name); } }; return x; };
+  const inboxFolder = { getFiles: () => iter(f.inbox.slice()), getFoldersByName: () => iter([{}]), isTrashed: () => false };
+  const bk = { isTrashed: () => false, getId: () => 'bk', getFiles: () => iter(f.backup.filter(x => !x.trashed)), getFilesByName: n => iter(f.backup.filter(x => !x.trashed && x.name === n)),
+    createFile: (n, t) => { f.creates = (f.creates || 0) + 1; if (f.createFails) throw new Error('Service error: Drive'); const x = file(n, t, f.backup); f.backup.push(x); return x; } };
+  const props = { getProperty: k => (k in f.props ? f.props[k] : null), setProperty: (k, v) => { f.props[k] = String(v); }, setProperties: o => { Object.keys(o).forEach(k => { f.props[k] = String(o[k]); }); }, deleteProperty: k => { delete f.props[k]; }, getProperties: () => ({ ...f.props }) };
+  const kst = (d, z, p) => { const t = new Date(d.getTime() + 9 * 3600000).toISOString(); return p === 'yyyy-MM-dd' ? t.slice(0, 10) : p === 'H' ? String(Number(t.slice(11, 13))) : t.slice(0, 19) + (/XXX/.test(p) ? '+09:00' : ''); };
+  f.run = () => { // 실행 하나 = 전역 캐시가 빈 새 서버(실제 Apps Script와 같음)
+    const g = loadGas('gas/Code.gs', {
+      SpreadsheetApp: { getActiveSpreadsheet: () => ss }, PropertiesService: { getScriptProperties: () => props }, CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
+      LockService: { getScriptLock: () => ({ tryLock: () => { if (!f.lockFree) return false; f.locks++; if (f.onLock) { const h = f.onLock; f.onLock = null; h(); } return true; }, releaseLock: () => { f.locks--; } }) },
+      Session: { getScriptTimeZone: () => 'Asia/Seoul' }, ContentService: { createTextOutput: t => ({ setMimeType: () => ({ text: t }) }), MimeType: { JSON: 'json' } },
+      Utilities: { formatDate: kst, sleep() {}, getUuid: () => 'u', newBlob: b => ({ getDataAsString: () => b, getBytes: () => [] }), base64Decode: s => s },
+      DriveApp: { getFolderById: id => (id === 'bk' ? bk : inboxFolder), getFileById: () => ({ getParents: () => iter([]) }) }, ScriptApp: { getProjectTriggers: () => [] },
+      UrlFetchApp: { fetch: (u, o) => { f.msgs.push(JSON.parse(o.payload).text); } } });
+    return g;
+  };
+  f.ss = ss; f.put = (name, obj) => f.inbox.push(file(name, typeof obj === 'string' ? obj : JSON.stringify(obj), f.inbox));
+  f.post = b => JSON.parse(f.run().doPost({ parameter: {}, postData: { contents: JSON.stringify(b) } }).text);
+  f.rows = n => { const s = f.sheets[n]; if (!s) return []; const [h, ...r] = s.v; return r.map(x => Object.fromEntries(h.map((k, i) => [k, x[i] === undefined ? '' : x[i]]))); };
+  f.day = n => kst(new Date(Date.now() - n * 86400000), '', 'yyyy-MM-dd');
+  return f;
+};
+const sv = {};
+{ // 체중만 잰 날
+  const f = fakeServer(), g = f.run(), ib = [];
+  for (let i = 15; i >= 1; i--) ib.push({ date: f.day(i), weight: 70, muscle: 32, fat: 14, fatPct: 20 });
+  g.applyIncoming_(f.ss, { inbody: ib });
+  f.put('a.json', { inbody: [{ date: f.day(0), weight: 70.5 }] }); f.run().processInbox_(f.ss); f.run().sendEveningDigest();
+  g.applyIncoming_(f.ss, { inbody: [{ date: f.day(0), weight: 70.5 }] });
+  f.put('b.json', { inbody: [{ date: f.day(-1), weight: 70, muscle: 32.4, fat: 13.8, fatPct: 19.7 }] }); f.run().processInbox_(f.ss);
+  sv.weightOnly = [f.msgs.length, f.msgs.some(m => /undefined|null|NaN/.test(m)), /골격근 32\.4kg \(\+0\.4\)/.test(f.msgs[2] || ''), /체중 70kg \(-0\.5\)/.test(f.msgs[2] || '')];
+}
+{ // 인박스: 옮기기 실패
+  const f = fakeServer(); f.moveFails = 2; f.put('m.json', { meals: [{ date: f.day(0), calories: 1700, protein: 150 }] });
+  for (let i = 0; i < 4; i++) f.run().processInbox_(f.ss);
+  sv.move = [f.msgs.filter(m => /식단 등록/.test(m)).length, f.done.length, f.rows('Meals').length];
+}
+{ // 특수문자·알림 오류
+  const f = fakeServer(); f.put('x<1>&.json', { workouts: [{ date: f.day(0), name: '벤치 <5x5> & 로우', part: '근력', exercises: [{ name: '벤치 <A>', part: '가슴', sets: [{ weight: 50, reps: 5 }] }] }], meals: [{ date: f.day(0), calories: 1700 }] });
+  f.put('bad<.json', '{'); f.run().processInbox_(f.ss);
+  sv.html = [f.msgs.length, f.msgs.filter(m => /<(?!\/?b>)|&(?!amp;|lt;|gt;)/.test(m)).length];
+}
+{ // 날짜 검사
+  const g = loadGas('gas/Code.gs'); sv.dates = ['2027-01-05', '2027-01-05T08:00:00', '2027-13-45', '2027-02-30', '2028-02-29'].map(d => g.validateInboxData_({ steps: [{ date: d, steps: 1 }] }).length);
+}
+{ // 점수 재계산이 시간 초과·오류로 밀린 날
+  const f = fakeServer(), d = f.day(5), meal = c => ({ meals: [{ date: d, calories: c, protein: 150 }] });
+  const g = f.run(); g.applyIncoming_(f.ss, { inbody: [{ date: f.day(9), weight: 70, muscle: 32, fat: 14, fatPct: 20, bmr: 1580 }] }); g.applyIncoming_(f.ss, { meals: [{ date: d, calories: 900, protein: 20 }] }); const before = f.rows('DailyScore').find(r => r.date === d).score;
+  const g2 = f.run(); g2.overBudget_ = () => true; g2.applyIncoming_(f.ss, meal(2050));
+  f.run().applyIncoming_(f.ss, {}, { fromApp: true }); const after = f.rows('DailyScore').find(r => r.date === d).score;
+  sv.score = [before, after];
+}
+{ // 걸음: 같은 값 재전송·앱에서 지운 걸음
+  const f = fakeServer(), d = f.day(1);
+  const g = f.run(); g.hcWriteAll_(g.hcRead_(f.ss, vm.runInContext('HC_SHEETS_', g).steps), vm.runInContext('HC_SHEETS_', g).steps, [{ date: d, steps: 8000, source: 'com.sec.android.app.shealth' }]);
+  g.hcWriteSteps_(f.ss, [d]); f.sheets.Steps.v[1][f.sheets.Steps.v[0].indexOf('updatedAt')] = 'old';
+  f.run().hcWriteSteps_(f.ss, [d]); sv.steps = [f.rows('Steps')[0].steps, f.rows('Steps')[0].updatedAt];
+}
+{ // 두 기기 동시 저장: 늦게 도착한 옛 값
+  const f = fakeServer(), d = f.day(0), T = m => new Date(Date.now() - m * 60000).toISOString();
+  f.post({ meals: [{ date: d, calories: 1500, updatedAt: T(60) }] }); f.post({ meals: [{ date: d, calories: 1900, updatedAt: T(5) }], workouts: [{ date: d, name: '걷기', part: '유산소', durationMin: 40, updatedAt: T(5) }] });
+  f.post({ meals: [{ date: d, calories: 1500, updatedAt: T(60) }], workouts: [{ date: d, name: '걷기', part: '유산소', durationMin: 30, updatedAt: T(50) }, { date: d, name: '새 운동', updatedAt: T(1) }] });
+  const mid = [f.rows('Meals')[0].calories, f.rows('Workouts').map(w => w.durationMin || 0)];
+  f.post({ meals: [{ date: d, calories: 2000, updatedAt: T(0) }] }); sv.stale = [...mid, f.rows('Meals')[0].calories];
+}
+{ // 잠금: 저녁 요약·다시 계산·어제 확정이 잠금 안에서 쓰는지
+  const f = fakeServer(); f.post({ inbody: [{ date: f.day(9), weight: 70, muscle: 32, fat: 14, fatPct: 20, bmr: 1580 }], meals: [{ date: f.day(1), calories: 1700, protein: 150, note: '크레아틴 5g', updatedAt: 'x' }, { date: f.day(0), calories: 1700, protein: 150 }] });
+  Object.keys(f.sheets).filter(n => /Score/.test(n)).forEach(n => { f.sheets[n].v = f.sheets[n].v.slice(0, 1); });
+  f.watchLock = true; const r = [];
+  for (const k of ['sendEveningDigest', 'handleRecomputeScores_', 'checkDailyReminders']) { f.unlockedWrites = 0; Object.keys(f.sheets).filter(n => /Score/.test(n)).forEach(n => { f.sheets[n].v = f.sheets[n].v.slice(0, 1); }); f.run()[k](); r.push(f.unlockedWrites); }
+  sv.lock = [r, f.rows('DailyScore').length > 0, f.msgs.some(m => /주간 점수/.test(m)), f.locks];
+}
+{ // 잠금을 기다리는 동안 다른 실행이 쓴 줄
+  const f = fakeServer(); const g0 = f.run(); g0.applyIncoming_(f.ss, { steps: [{ date: f.day(3), steps: 1 }] });
+  const g = f.run(); g.readSheet_(f.ss, vm.runInContext('SHEETS', g).steps); g.readSheetRaw_(f.sheets.Steps, 'Steps');
+  f.onLock = () => { f.sheets.Steps.v.push([f.day(2), 2222, '', '', '', '']); };
+  g.withWriteLock_(() => g.applyIncoming_(f.ss, { steps: [{ date: f.day(1), steps: 3 }] })); sv.cache = f.rows('Steps').map(r => r.steps);
+}
+{ // 하루 백업 실패
+  const f = fakeServer(); f.props.BODY_BACKUP_FOLDER_ID = 'bk'; const g = f.run(); g.applyIncoming_(f.ss, { steps: [{ date: f.day(1), steps: 3 }] });
+  const today = f.day(0); f.backup.push({ name: 'body-backup-' + today + '.json', trashed: false, getName: () => 'body-backup-' + today + '.json', setTrashed(t) { this.trashed = t; } });
+  f.createFails = true; try { g.dailyServerBackup_(f.ss, true); } catch {} const kept = !f.backup[0].trashed;
+  f.creates = 0; const realUF = g.Utilities.formatDate; for (let i = 0; i < 5; i++) { const h = f.run(); h.Utilities.formatDate = (d, z, p) => p === 'H' ? '5' : realUF(d, z, p); try { h.dailyServerBackup_(f.ss, false); } catch {} }
+  const tries = f.creates; f.createFails = false; f.run().dailyServerBackup_(f.ss, true); sv.backup = [kept, tries, f.backup.filter(x => !x.trashed).length];
+}
+{ // 운동 삭제가 도중에 실패
+  const f = fakeServer(), d = f.day(1), del = { deletedIds: { workouts: { ['k:' + d + '|걷기']: new Date().toISOString() } } };
+  f.post({ workouts: [{ date: d, name: '걷기', part: '유산소', durationMin: 40 }] });
+  const g = f.run(); g.applyWorkoutTombstones_ = () => { throw new Error('Service error'); }; g.applyIncoming_(f.ss, del, { fromApp: true }); const left = f.rows('Workouts').length;
+  f.post(del); sv.del = [left, f.rows('Workouts').length, f.rows('DeletedRows').length];
+}
+const partW = [{ name: '친업', part: '보조운동' }, { name: '근력운동', part: '근력', note: '하체 운동 없음, 어깨 치료 중' }, { name: '홈트', note: '마지막 하체 1/4, 가슴 위주' }, { name: '벤치프레스', part: '가슴' }, { name: '걷기', part: '유산소', note: '등 운동 직후' }];
+const partApp = await withApp('index.html', (page) => page.evaluate(ws => ws.map(w => inferPartsForEntry(w)), partW));
+add('서버: 체중만 잰 날 알림에 undefined·NaN·null 없음, 다음 날 골격근은 마지막 실측과 비교', [3, false, true, true], sv.weightOnly);
+add('서버: 인박스 파일을 못 옮겨도 알림 1번·다시 반영 안 함, 나중에 옮김', [1, 1, 1], sv.move);
+add('서버: 이름에 <, &가 있어도 텔레그램 서식이 깨지지 않음', [4, 0], sv.html);
+add('서버: 업로드 날짜 확인(시각 붙음·13월·2/30은 막고 윤년 2/29는 통과)', [0, 1, 1, 1, 0], sv.dates);
+add('서버: 시간 초과로 밀린 날 점수를 다음 저장 때 계산(먼저 낮음 → 뒤에 높음)', [true, true], [sv.score[0] < 20, sv.score[1] > sv.score[0]]);
+add('서버: 같은 걸음을 다시 받으면 수정 시각 그대로(앱에서 지운 걸음이 안 살아남)', [8000, 'old'], sv.steps);
+add('서버: 두 기기 동시 저장 — 늦게 온 옛 값은 새 값을 못 덮고, 새 운동·새 수정은 저장', [1900, [40, 0], 2000], sv.stale);
+add('서버: 저녁 요약·점수 다시 계산·어제 확정은 잠금 안에서만 씀', [[0, 0, 0], true, true, 0], sv.lock);
+add('서버: 잠금을 기다리는 동안 다른 실행이 쓴 줄을 덮지 않음', [1, 2222, 3], sv.cache);
+add('서버: 하루 백업 실패 때 오늘 파일 보존·1분마다 되풀이 안 함·성공하면 1개', [true, 1, 1], sv.backup);
+add('서버: 운동 삭제가 실패하면 다음 저장 때 다시 지움(지운 줄 백업)', [1, 0, 1], sv.del);
+add('운동 부위 추정: 앱 = 서버(보조운동·"하체 없음" 문구 제외)', [[], [], ['가슴'], ['가슴'], []], partApp);
+add('운동 부위 추정: 서버 값', partApp, partW.map(w => [...loadGas('gas/Code.gs').inferPartsForEntry_(w)]));
+
 report(results);

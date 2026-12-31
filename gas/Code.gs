@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-30a'; // [2026-12-30a] 주간 유산소 점수: 12/28 시작 주부터 인정 시간 합 150분 만점(앱 2026-12-30-a와 짝), WeeklyScore에 cardioMin 열
+const CODE_VERSION_ = '2026-12-31a'; // [2026-12-31a] 버그 총점검(서버, 앱 2026-12-31-d와 짝): 늦게 온 옛 값이 새 값을 덮지 않음, 체중만 잰 날 알림, 인박스 반복 반영·알림, 밀린 점수 날짜, 특수문자 알림, 날짜 확인, 걸음 재전송 시각, 점수·다시 계산 쓰기 잠금, 백업 재시도. 점수 공식·시트 구조 변경 없음
+// 이전: const CODE_VERSION_ = '2026-12-30a'; // [2026-12-30a] 주간 유산소 점수: 12/28 시작 주부터 인정 시간 합 150분 만점(앱 2026-12-30-a와 짝), WeeklyScore에 cardioMin 열
 // 이전: const CODE_VERSION_ = '2026-12-28a'; // [2026-12-28a] 워치 걷기 일시정지: 폰 1분 걸음 기록으로 걸은 시간을 추정해 판정·시간·칼로리에 씀, 3km 이상인데 속도 미달이면 '판정 보류' 텔레그램 1번(앱 2026-12-28-a와 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27c'; // [2026-12-27c] 분석 글 속 수치로 보내던 '인바디 수치 확인 필요' 알림 삭제(앱 2026-12-27-m과 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27b'; // [2026-12-27b] Claude 분석 갱신 누락 알림·자동 요약 삭제(앱 2026-12-27-k와 짝)
@@ -386,7 +387,8 @@ function readSheetSince_(ss, def, cutoff){
  * matchField가 문자열(예: 'name', 'note')이면 "날짜 + 해당 필드값"으로 매칭해서
  * 같은 날짜라도 그 필드값이 다르면 별도 행으로 추가됨(운동/식단처럼 하루 여러 건이 정상인 데이터).
  */
-function upsertSheet_(ss, def, incoming, matchField, keepCols, ignoreCols){
+// skipOlder(앱 저장): 시트 줄의 updatedAt이 보내온 것보다 늦으면(다른 기기·채팅이 그 사이 고침) 그 줄은 건드리지 않는다. 한쪽이라도 시각이 없으면 예전처럼 덮어씀.
+function upsertSheet_(ss, def, incoming, matchField, keepCols, ignoreCols, skipOlder){
   // [2026-11-09c] 속도 개선: ①시트를 레코드마다 다시 읽지 않고 한 번만 읽어 메모리에서 매칭 ②값이 그대로인 행은 쓰지 않음(앱은 최근 14일을 매번 다시 보냄)
   // ③새 행은 한 번에 붙임. 매칭 규칙·keepCols 규칙은 이전과 같다. 반환: 실제로 바뀌었거나 새로 들어간 레코드 배열(점수 재계산 범위를 줄이는 데 씀).
   const changed = [];
@@ -399,6 +401,7 @@ function upsertSheet_(ss, def, incoming, matchField, keepCols, ignoreCols){
   const origLen = cur.length;
   const dateIdx = header.indexOf('date');
   const matchIdx = matchField ? header.indexOf(matchField) : -1;
+  const updIdx = skipOlder ? header.indexOf('updatedAt') : -1;
   const sameCell = (a, b) => {
     if(a instanceof Date){
       if(b instanceof Date) return a.getTime() === b.getTime();
@@ -432,6 +435,7 @@ function upsertSheet_(ss, def, incoming, matchField, keepCols, ignoreCols){
       }
     }
     if(matchIdxRow >= 0){
+      if(updIdx >= 0 && Date.parse(toIsoStr_(cur[matchIdxRow][updIdx])) > Date.parse(toIsoStr_(rec.updatedAt))) return; // 2026-12-31-d
       // 2026-10-18: keepCols에 적힌 열은 업로드에 그 키가 아예 없으면(undefined) 시트에 있던 값을 유지(예: 식단 items). null을 명시하면 지움.
       if(keepCols && keepCols.length){
         const prevRow_ = cur[matchIdxRow];
@@ -616,12 +620,15 @@ function sendTelegramMessage_(text){
   if(!cfg.token || !cfg.chatId) return; // 미설정 상태 — 조용히 건너뜀
   try{
     const url = `https://api.telegram.org/bot${cfg.token}/sendMessage`;
-    UrlFetchApp.fetch(url, {
+    const send_ = body => UrlFetchApp.fetch(url, {
       method: 'post',
       contentType: 'application/json',
-      payload: JSON.stringify({chat_id: cfg.chatId, text, parse_mode: 'HTML'}),
+      payload: JSON.stringify(body),
       muteHttpExceptions: true,
     });
+    const res = send_({chat_id: cfg.chatId, text, parse_mode: 'HTML'});
+    // 2026-12-31-d: 서식 때문에 거절(400)되면 알림이 조용히 사라지므로, 서식을 뺀 글로 한 번 더 보낸다.
+    if(res && res.getResponseCode && res.getResponseCode() === 400) send_({chat_id: cfg.chatId, text: String(text).replace(/<\/?b>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')});
   } catch(e){
     Logger.log('텔레그램 발송 실패: ' + e);
   }
@@ -893,6 +900,15 @@ function findPrevInbody_(allInbody, date){
 
 
 
+
+/** 2026-12-31-d: 전일 대비용 — 칸마다 '그 값이 있는' 직전 기록에서 가져온다(직전이 체중만 잰 날이어도 골격근 +32kg처럼 나오지 않게). 기록이 없으면 null. */
+function prevInbodyFields_(allInbody, date){
+  const w = findPrevInbody_(allInbody, date);
+  if(!w) return null;
+  const out = {date: w.date, weight: w.weight};
+  ['muscle','fat','fatPct'].forEach(k => { const p = findPrevInbody_(allInbody.filter(r => dsNum_(r[k]) !== null), date); out[k] = p ? p[k] : null; });
+  return out;
+}
 
 /**
  * [2026-08-06 추가(7번)] 프로그램 시작일(가장 오래된 InBody 기록)을 찾음.
@@ -1188,7 +1204,7 @@ function buildInbodyAnalysisComment_(r, prevRec, ma7, startRec, waterCaveat, n14
   }
 
   // • 오늘 — 하루 변동(기존 "혼조" 판정 재사용: 추세와 어긋나는 하루치는 판단에서 제외)
-  if(prevRec){
+  if(prevRec && [r.muscle, r.fat, prevRec.muscle, prevRec.fat].every(v => dsNum_(v) !== null)){ // 2026-12-31-d: 체중만 잰 날은 이 줄을 만들지 않음
     const muscleDelta = round1_(r.muscle - prevRec.muscle);
     const fatDelta = round1_(r.fat - prevRec.fat);
     const weightDelta = round1_(r.weight - prevRec.weight);
@@ -2067,7 +2083,9 @@ function recomputeAllScores_(ss){
 /** 앱 설정탭 "점수 다시 계산" 버튼용 — 항상 CORS 안전한 JSON 반환(handleTriggerStatus_와 같은 방식) */
 function handleRecomputeScores_(){
   try{
-    const r = recomputeAllScores_(SpreadsheetApp.getActiveSpreadsheet());
+    const w = withWriteLock_(() => recomputeAllScores_(SpreadsheetApp.getActiveSpreadsheet()), 20000); // 2026-12-31-d: 크레아틴·점수 쓰기도 차례 지키기
+    if(w.busy) throw new Error('서버가 다른 기록을 정리하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
+    const r = w.value;
     return ContentService.createTextOutput(JSON.stringify({ok:true, result:r})).setMimeType(ContentService.MimeType.JSON);
   } catch(e){
     return ContentService.createTextOutput(JSON.stringify({ok:false, error:String(e)})).setMimeType(ContentService.MimeType.JSON);
@@ -2107,7 +2125,7 @@ function notifyImmediate_(ss, data){
     const allMealsForWater_ = readSheet_(ss, SHEETS.meals); // 2026-11-20: 수분 노이즈 caveat(전날 음주·과식) 판단용, 한 번만 읽음
     const startRec = getStartInbody_(allInbody);
     data.inbody.forEach(r => {
-      const prevRec = findPrevInbody_(allInbody, r.date);
+      const prevRec = prevInbodyFields_(allInbody, r.date);
       const ma7 = computeInbodyMA7Compare_(allInbody, r.date);
 
       // [2026-11-21 수정] 표시 구조를 [오늘]/[7번 평균 · 직전 7번 대비]/[분석] 3단으로 개편(요청문 2차).
@@ -2115,10 +2133,11 @@ function notifyImmediate_(ss, data){
       let msg = `📊 <b>인바디 · ${formatMonthDayWeekday_(r.date)}</b>\n\n`;
 
       msg += `[오늘]\n`;
-      msg += `체중 ${r.weight}kg` + (prevRec ? ` (${formatSignedDelta_(round1_(r.weight - prevRec.weight))})` : '') + '\n';
-      msg += `골격근 ${r.muscle}kg` + (prevRec ? ` (${formatSignedDelta_(round1_(r.muscle - prevRec.muscle))})` : '') + '\n';
-      msg += `체지방 ${r.fat}kg` + (prevRec ? ` (${formatSignedDelta_(round1_(r.fat - prevRec.fat))})` : '') + '\n';
-      msg += `체지방률 ${r.fatPct}%` + (prevRec ? ` (${formatSignedDelta_(round1_(r.fatPct - prevRec.fatPct))}%p)` : '') + '\n';
+      const line_ = (label, k, unit, dUnit) => { // 2026-12-31-d: 안 잰 칸은 '미측정', 비교할 값이 없으면 차이를 붙이지 않음
+        const v = dsNum_(r[k]), p = prevRec ? dsNum_(prevRec[k]) : null;
+        return v === null ? `${label} 미측정\n` : `${label} ${r[k]}${unit}` + (p === null ? '' : ` (${formatSignedDelta_(round1_(v - p))}${dUnit || ''})`) + '\n';
+      };
+      msg += line_('체중', 'weight', 'kg') + line_('골격근', 'muscle', 'kg') + line_('체지방', 'fat', 'kg') + line_('체지방률', 'fatPct', '%', '%p');
       if(r.bmr) msg += `기초대사 ${r.bmr}kcal\n`;
 
       msg += `\n[7번 평균 · 직전 7번 대비]\n`;
@@ -2167,8 +2186,8 @@ function notifyImmediate_(ss, data){
   if(data.workouts && data.workouts.length){
     data.workouts.forEach(r => {
       let msg = `🏋️ <b>운동 등록</b> (${r.date})\n` +
-        `${r.name || ''}` +
-        (r.part ? ` · ${r.part}` : '') +
+        `${escapeHtml_(r.name)}` +
+        (r.part ? ` · ${escapeHtml_(r.part)}` : '') +
         (r.calories ? ` · ${r.calories}kcal` : '');
 
 
@@ -2288,7 +2307,7 @@ function notifyImmediate_(ss, data){
 
       if(todaysWorkouts.length){
         msg += `\n\n🏋️ 오늘 운동 ${todaysWorkouts.length}건\n`;
-        msg += todaysWorkouts.map(w => `· ${w.name || ''}${w.calories ? ` (${w.calories}kcal)` : ''}`).join('\n');
+        msg += todaysWorkouts.map(w => `· ${escapeHtml_(w.name)}${w.calories ? ` (${w.calories}kcal)` : ''}`).join('\n');
       } else {
         msg += `\n\n🏋️ 오늘 운동 기록 없음`;
       }
@@ -2371,7 +2390,7 @@ function sendEveningDigest(){
 
   if(inbody.length){
     const r = inbody[0];
-    msg += `📊 ${r.weight}kg · 근 ${r.muscle} · 지방 ${r.fat} (${r.fatPct}%)\n`;
+    msg += `📊 ${r.weight}kg · ` + ([r.muscle, r.fat, r.fatPct].some(v => dsNum_(v) === null) ? '체성분 미측정' : `근 ${r.muscle} · 지방 ${r.fat} (${r.fatPct}%)`) + '\n';
   } else {
     // [2026-11-20 추가, 유지] 당일 인바디가 없을 때 이전 값을 지금 값처럼 보여주지 않음
     const lastInbody_ = allInbody.filter(r => r.weight != null).sort((a,b) => b.date.localeCompare(a.date))[0];
@@ -2422,10 +2441,9 @@ function sendEveningDigest(){
   try{
     if(today >= DAILY_SCORE_START_DATE_){
       const scoreRes = computeDailyScoreForDate_(today, allInbody, allWorkouts, allMeals_);
-      saveDailyScore_(ss, scoreRes, '잠정'); // [2026-11-07] 저녁 요약에는 하루 점수 대신 이번 주 점수를 붙인다(하루 점수는 시트에만 계속 저장)
+      withWriteLock_(() => { saveDailyScore_(ss, scoreRes, '잠정'); if(wsRes_) saveWeeklyScore_(ss, wsRes_); }, 20000); // 2026-12-31-d: 잠금 안에서 쓰기(못 얻으면 내일 아침 확정 때 계산) / [2026-11-07] 저녁 요약에는 하루 점수 대신 이번 주 점수를 붙인다(하루 점수는 시트에만 계속 저장)
       const statusLabel_ = wsRes_ ? `${wsRes_.status === '확정' ? '확정' : '잠정'} · 월~${weekdayKo_(today)} · 기록 ${wsRes_.counts.recordDays}일` : '';
       msg += formatWeeklyScoreBlock_(wsRes_, statusLabel_);
-      if(wsRes_) saveWeeklyScore_(ss, wsRes_);
       // [2026-11-21 추가] 남은 요일로 채울 칸 안내(SHOW_WEEK_REMAINING_, 기본 true)
       if(SHOW_WEEK_REMAINING_ && wsRes_){
         const remainingBlock_ = buildWeekRemainingBlock_(wsRes_, today, allMeals_);
@@ -2594,7 +2612,7 @@ function checkAndNotifyExercisePRs_(ss, incomingWorkouts){
 
   if(prHits.length){
     const lines = prHits.map(h =>
-      `🏆 ${h.name}: 추정 1RM ${Math.round(h.oneRM)}kg (${h.weight}kg×${h.reps}회)` +
+      `🏆 ${escapeHtml_(h.name)}: 추정 1RM ${Math.round(h.oneRM)}kg (${h.weight}kg×${h.reps}회)` +
       (h.prevOneRM ? ` — 이전 최고 ${Math.round(h.prevOneRM)}kg` : ' — 첫 기록')
     );
     sendTelegramMessage_(
@@ -2667,6 +2685,7 @@ const EXERCISE_PART_MAP_ = {
 //    "등/이두 근력 직후 연속 진행" 같은 설명 문구가 부위로 잡혀 걷기·러닝머신이 저항운동으로 오인식됨).
 // ② 종목 part가 '가슴/삼두'처럼 복합 표기면 BODY_PARTS_ 단위로 분해한다.
 function inferPartsForEntry_(w){
+  if(dsIsAux_(w)) return []; // 2026-12-31-d: 앱 inferPartsForEntry와 같게(보조운동 제외, 구분이 있으면 메모를 읽지 않음, '하체 없음' 같은 문구 제외)
   const parts = new Set();
   if(w.exercises && w.exercises.length){
     w.exercises.forEach(ex => {
@@ -2678,7 +2697,11 @@ function inferPartsForEntry_(w){
   }
   if(parts.size===0){
     const pureCardio = String(w.part||'').trim() === '유산소';
-    const text = pureCardio ? `${w.name||''} ${w.part||''}` : `${w.name||''} ${w.part||''} ${w.note||''}`;
+    const hasPart = String(w.part||'').trim() !== '';
+    const noteTxt = hasPart ? '' : String(w.note||'')
+      .replace(/(마지막|지난|직전|이전)\s*[가-힣A-Za-z]+/g,' ')
+      .replace(/[가-힣A-Za-z]+\s*(운동\s*)?(없음|없었|제외|미진행|못\s*함|안\s*함|쉬)/g,' ');
+    const text = (pureCardio || hasPart) ? `${w.name||''} ${w.part||''}` : `${w.name||''} ${w.part||''} ${noteTxt}`;
     BODY_PARTS_.forEach(p => {
       if(p === '등'){
         if(/(^|[^가-힣])등(?![가-힣])/.test(text)) parts.add(p);
@@ -2742,7 +2765,7 @@ function computeGoalDriftAlertServer_(allInbody, targetPct){
 function finalizeYesterdayDailyScore_(ss, todayStr){
   const yesterday = dsDateMinus_(todayStr, 1);
   if(yesterday < DAILY_SCORE_START_DATE_) return;
-  refreshDailyScoresForDates_(ss, [yesterday]);
+  if(withWriteLock_(() => refreshDailyScoresForDates_(ss, [yesterday]), 20000).busy){ scorePendSave_(scorePendMerge_({meals: [{date: yesterday}]})); propsFlush_(); } // 2026-12-31-d: 잠금 안에서 쓰기, 못 얻으면 다음 저장 때
 }
 
 
@@ -2855,6 +2878,21 @@ function stampIncomingUpdatedAt_(data, nowIso){
   });
   return n;
 }
+/** 점수를 다시 계산할 날짜 = 지난번에 밀린 것(속성 scorePending) + 이번에 바뀐 것. 반환 {meals, inbody, workouts}(각각 {date} 목록, 날짜 중복 없음) */
+function scorePendMerge_(now){
+  let old = {}; try{ old = JSON.parse(propGet_('scorePending') || '{}') || {}; }catch(e){}
+  const out = {};
+  ['meals', 'inbody', 'workouts'].forEach(k => {
+    const ds = (Array.isArray(old[k]) ? old[k] : []).concat((now[k] || []).map(r => String((r && r.date) || '').slice(0, 10))).filter(Boolean);
+    out[k] = [...new Set(ds)].map(d => ({date: d}));
+  });
+  return out;
+}
+function scorePendSave_(todo){
+  const o = {}; ['meals', 'inbody', 'workouts'].forEach(k => { const ds = ((todo && todo[k]) || []).map(r => r.date).sort().slice(-120); if(ds.length) o[k] = ds; });
+  const v = JSON.stringify(o);
+  if(v !== (propGet_('scorePending') || '{}')) propSet_('scorePending', v);
+}
 function applyIncoming_(ss, data, opts){
   if(!(opts && opts.fromApp)){ try{ stampIncomingUpdatedAt_(data, new Date().toISOString()); }catch(stErr){ Logger.log('수정 시각 채우기 실패(반영은 계속): ' + stErr); } }
   metaCacheLoad_(ss); // [2026-11-09c] Meta를 한 번만 읽어 이번 요청 내내 재사용
@@ -2879,15 +2917,15 @@ function applyIncoming_(ss, data, opts){
   if(!wSame_ && data.workouts && data.workouts.length){
     checkAndNotifyExercisePRs_(ss, data.workouts);
   }
-  const chInbody_ = run_('inbody', data.inbody, () => upsertSheet_(ss, SHEETS.inbody, normalizeIncomingInbody_(ss, data.inbody), null, IB_KEEP_COLS_)); // 2026-10-13: 제외 표시 보존·결정 시각 비교 / 2026-10-31: 인바디 유형 키가 없으면 시트 값 유지
+  const chInbody_ = run_('inbody', data.inbody, () => upsertSheet_(ss, SHEETS.inbody, normalizeIncomingInbody_(ss, data.inbody), null, IB_KEEP_COLS_, null, fromApp_)); // 2026-10-13: 제외 표시 보존·결정 시각 비교 / 2026-10-31: 인바디 유형 키가 없으면 시트 값 유지
   if(!fromApp_ && data.workouts && data.workouts.length){ try{ data.workouts = hcAdoptAuto_(ss, data.workouts); }catch(adErr){ Logger.log('워치 자동 등록 줄 합치기 실패(반영은 계속): ' + adErr); } } // 2026-12-27a: 캡처를 나중에 올려도 두 줄이 되지 않게
   if(!wSame_) applyWorkoutRenames_(ss, data.workouts); // 2026-10-18: renameFrom이 있는 운동은 같은 날짜의 이전 이름 행을 새 이름으로 먼저 바꿔 중복 행 방지
-  const chWorkouts_ = run_('workouts', data.workouts, () => upsertSheet_(ss, SHEETS.workouts, data.workouts, 'name'));
-  const chMeals_ = run_('meals', data.meals, () => upsertSheet_(ss, SHEETS.meals, normalizeIncomingMeals_(ss, data.meals), null, ['items'])); // 2026-10-05-b: 메모의 크레아틴 인식 + 빠진 칸 유지 / 2026-10-18: items 키가 없으면 기존 items 유지
-  run_('steps', data.steps, () => upsertSheet_(ss, SHEETS.steps, data.steps));
-  run_('waist', data.waist, () => upsertSheet_(ss, SHEETS.waist, data.waist));
+  const chWorkouts_ = run_('workouts', data.workouts, () => upsertSheet_(ss, SHEETS.workouts, data.workouts, 'name', null, null, fromApp_));
+  const chMeals_ = run_('meals', data.meals, () => upsertSheet_(ss, SHEETS.meals, normalizeIncomingMeals_(ss, data.meals), null, ['items'], null, fromApp_)); // 2026-10-05-b: 메모의 크레아틴 인식 + 빠진 칸 유지 / 2026-10-18: items 키가 없으면 기존 items 유지
+  run_('steps', data.steps, () => upsertSheet_(ss, SHEETS.steps, data.steps, null, null, null, fromApp_));
+  run_('waist', data.waist, () => upsertSheet_(ss, SHEETS.waist, data.waist, null, null, null, fromApp_));
   // [2026-09-19 추가, 개선안 20선 3번] 부작용 기록 클라우드 동기화.
-  run_('sideEffects', data.sideEffects, () => upsertSheet_(ss, SHEETS.sideEffects, data.sideEffects, 'symptom'));
+  run_('sideEffects', data.sideEffects, () => upsertSheet_(ss, SHEETS.sideEffects, data.sideEffects, 'symptom', null, null, fromApp_));
   // 앱이 이미 서버에 있는 분석을 다시 보내와도 같은 글이면 아무것도 하지 않는다(보관·덮어쓰기 생략). aiAnalysis는 저장만 하고 경고는 없다(2026-12-27c).
   const aiUnchanged_ = !!data.aiAnalysis && String(getMeta_(ss, 'aiAnalysis') || '') === String(data.aiAnalysis);
   if(data.aiAnalysis && !aiUnchanged_){
@@ -2924,8 +2962,10 @@ function applyIncoming_(ss, data, opts){
   let deletedWorkoutDates_ = [];
   if(data.deletedIds){
     // [2026-11-07d] 저장하기 전에(이전 목록과 비교해야 하므로) 새로 삭제된 운동 행을 시트에서 지운다. 실패해도 동기화는 계속한다.
-    try{ deletedWorkoutDates_ = applyWorkoutTombstones_(ss, data.deletedIds); }catch(delErr){ Logger.log('운동 삭제 반영 실패(동기화는 정상): ' + delErr); }
-    setMeta_(ss, 'deletedIds', typeof data.deletedIds === 'string' ? data.deletedIds : JSON.stringify(data.deletedIds));
+    // 2026-12-31-d: 실패했으면 삭제 목록을 저장하지 않는다 — 저장하면 '이미 처리한 삭제'로 보여 시트 줄이 영영 남고 점수에 세어졌다(앱이 다음 저장 때 다시 보냄).
+    let delOk_ = true;
+    try{ deletedWorkoutDates_ = applyWorkoutTombstones_(ss, data.deletedIds); }catch(delErr){ delOk_ = false; Logger.log('운동 삭제 반영 실패(동기화는 정상): ' + delErr); }
+    if(delOk_) setMeta_(ss, 'deletedIds', typeof data.deletedIds === 'string' ? data.deletedIds : JSON.stringify(data.deletedIds));
   }
   // [2026-09-19 기록, 20선 20번 — 보류, 코드 변경 없음] 알려진 한계: 이 삭제(tombstone) 시각은
   // Meta에만 저장되고, 삭제를 실행한 기기(A) 쪽에는 "다른 기기(B)가 다음 동기화 때 실제로 이
@@ -2952,24 +2992,28 @@ function applyIncoming_(ss, data, opts){
   // [2026-10-04 추가] 하루 점수 재계산(식단/운동/인바디가 들어온 날짜와 그 영향 구간). 점수 저장 실패가
   // 데이터 반영을 막으면 안 되므로 예외는 삼키고 로그만 남긴다(다음 데이터 수신 때 다시 계산됨).
   let scoresSkipped_ = false;
+  // 2026-12-31-d: 시간 초과·오류로 다시 계산하지 못한 날짜는 속성 scorePending에 남겨 다음 저장 때 같이 계산한다(예전엔 그 날짜가 다시 바뀔 때까지 옛 점수였음).
+  const todo_ = scorePendMerge_({meals: chMeals_, inbody: chInbody_, workouts: (chWorkouts_ || []).concat(deletedWorkoutDates_.map(d => ({date: d})))});
   try{
     // [2026-11-09c] 앱은 최근 14일을 매번 보내므로, 예전엔 매 동기화마다 14일+6일치 점수를 전부 다시 계산했다. 이제 실제로 바뀐 기록의 날짜 + 오늘(주간 점수가 날짜 경과에 따라 변하므로)만 계산한다.
     const todayKey_ = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
     // [2026-11-11] 바뀐 기록이 없고 오늘(이 점수 버전으로) 이미 계산했다면 다시 계산하지 않는다. 날짜가 바뀌었거나 점수 버전이 바뀌면 첫 저장 때 한 번 계산한다.
-    const nothingChanged_ = !(chInbody_ && chInbody_.length) && !(chWorkouts_ && chWorkouts_.length) && !(chMeals_ && chMeals_.length) && !deletedWorkoutDates_.length;
+    const nothingChanged_ = !todo_.meals.length && !todo_.inbody.length && !todo_.workouts.length;
     const refreshKey_ = todayKey_ + '|' + DAILY_SCORE_VERSION_ + '|' + WEEKLY_SCORE_VERSION_;
     const alreadyToday_ = propGet_('scoresRefreshedDay') === refreshKey_;
     if(nothingChanged_ && alreadyToday_){ scoresSkipped_ = true; /* 건너뜀 */ }
-    else if(overBudget_()){ Logger.log('점수 재계산 보류: 저장에 ' + (Date.now() - REQ_T0_) + 'ms 걸려 시간 예산 초과(다음 저장 때 다시 계산됨)'); }
+    else if(overBudget_()){ scorePendSave_(todo_); Logger.log('점수 재계산 보류: 저장에 ' + (Date.now() - REQ_T0_) + 'ms 걸려 시간 예산 초과(다음 저장 때 다시 계산됨)'); }
     else {
       refreshDailyScoresForPayload_(ss, {
-        meals: (chMeals_ || []).concat([{date: todayKey_}]),
-        inbody: chInbody_ || [],
-        workouts: (chWorkouts_ || []).concat(deletedWorkoutDates_.map(d => ({date: d})))
+        meals: todo_.meals.concat([{date: todayKey_}]),
+        inbody: todo_.inbody,
+        workouts: todo_.workouts
       });
+      scorePendSave_(null);
       propSet_('scoresRefreshedDay', refreshKey_); // 계산이 예외 없이 끝났을 때만 표시
     }
   } catch(scoreErr){
+    scorePendSave_(todo_);
     Logger.log('하루 점수 재계산 실패(데이터 반영은 정상): ' + scoreErr);
   }
   propsFlush_(); // [2026-11-11b] 모아 둔 속성(prSeen·scoresRefreshedDay·앱 본문 지문)을 한 번에 저장
@@ -3029,7 +3073,7 @@ function reportInboxHealth_(ok, errMsg){
   const cooldownPassed = (now - lastAlertAt) >= INBOX_ALERT_COOLDOWN_MS_;
   if(isNewEpisode || cooldownPassed){
     sendTelegramMessage_(
-      `⚠️ <b>인박스 폴더 접근/처리 오류</b>\n오류: ${errMsg}\n` +
+      `⚠️ <b>인박스 폴더 접근/처리 오류</b>\n오류: ${escapeHtml_(errMsg)}\n` +
       `(대부분 Google Drive 쪽 일시적 응답 지연이며 자동으로 재시도돼요. 같은 장애가 지속되는 ` +
       `동안은 15분에 한 번만 알려드리고, 복구되면 별도로 알려드려요.)`
     );
@@ -3068,7 +3112,8 @@ function validateInboxData_(data){
   const probs = [];
   if(!data || typeof data !== 'object' || Array.isArray(data)) return ['파일 내용이 { … } 묶음이 아니에요'];
   if(!INBOX_KNOWN_KEYS_.some(k => data[k] != null && data[k] !== '')) return ['알아볼 수 있는 항목(inbody·meals·workouts·steps 등)이 하나도 없어요'];
-  const isoDay = v => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
+  // 2026-12-31-d: 뒤에 시각이 붙거나(시트에서 같은 날을 못 찾아 새 줄이 생김) 달력에 없는 날짜도 막는다
+  const isoDay = v => { const d = String(v || ''), t = new Date(d + 'T00:00:00Z'); return /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; };
   const need = {inbody:['weight'], workouts:['name'], sideEffects:['symptom']};
   ['inbody','workouts','meals','steps','waist','sideEffects'].forEach(k => {
     if(data[k] == null) return;
@@ -3076,7 +3121,7 @@ function validateInboxData_(data){
     data[k].forEach((r, i) => {
       const at = `${k} ${i + 1}번째`;
       if(!r || typeof r !== 'object'){ probs.push(`${at}: 내용이 비었어요`); return; }
-      if(!isoDay(r.date)) probs.push(`${at}: 날짜가 YYYY-MM-DD 형식이 아니에요(${r.date == null ? '없음' : String(r.date).slice(0, 20)})`);
+      if(!isoDay(r.date)) probs.push(`${at}: 날짜가 YYYY-MM-DD 형식의 실제 날짜가 아니에요(${r.date == null ? '없음' : String(r.date).slice(0, 20)})`);
       (need[k] || []).forEach(c => {
         if(c === 'weight'){ if(r.weight == null || r.weight === '' || isNaN(Number(r.weight))) probs.push(`${at}: 체중(weight)이 없거나 숫자가 아니에요`); }
         else if(r[c] == null || String(r[c]).trim() === '') probs.push(`${at}: ${c} 칸이 비었어요`);
@@ -3169,15 +3214,26 @@ function processInbox_(ss, opts){
         const id_ = f.getId();
         if(fromGet_ && Date.now() - REQ_T0_ > 9000){ left_[id_] = f; return; } // [2026-11-10] 시간이 오래 걸렸으면 남은 파일은 1분 트리거가 처리(파일은 인박스에 그대로 남음)
         try{
-          const text = f.getBlob().getDataAsString('UTF-8');
-          const data = JSON.parse(text);
-          const probs_ = validateInboxData_(data); // [2026-12-05c] 필수 칸 확인 — 틀리면 시트에 반쯤 들어가기 전에 멈춤
-          if(probs_.length) throw new Error('필수 칸 확인 실패 — ' + probs_.join(' / '));
-          applyIncoming_(ss, data);
-          notifyImmediate_(ss, data);
-          f.moveTo(processedFolder);
-          if(alerts_[id_]){
-            if(alerts_[id_].f) sendTelegramMessage_(`✅ <b>인박스 파일 처리됨</b>\n파일: ${f.getName()}\n(앞서 실패로 알려 드린 파일이 이번에 정상 반영됐어요)`);
+          // 2026-12-31-d: 순서 = 반영 → 옮기기 → 알림. 예전엔 옮기기·알림이 실패하면 1분마다 같은 파일을 다시 반영하고 같은 알림을 보냈다.
+          //  반영은 됐는데 옮기지 못한 파일은 a(반영한 파일의 수정 시각)를 남겨, 다음 실행은 옮기기만 다시 한다.
+          const at_ = f.getLastUpdated().getTime();
+          let data = null;
+          if(!(alerts_[id_] && alerts_[id_].a === at_)){
+            data = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
+            const probs_ = validateInboxData_(data); // [2026-12-05c] 필수 칸 확인 — 틀리면 시트에 반쯤 들어가기 전에 멈춤
+            if(probs_.length) throw new Error('필수 칸 확인 실패 — ' + probs_.join(' / '));
+            applyIncoming_(ss, data);
+          }
+          let moved_ = true;
+          try{ f.moveTo(processedFolder); }catch(mvErr){ moved_ = false; Logger.log('인박스 파일 옮기기 실패(다음 실행에서 다시): ' + mvErr); }
+          if(!moved_){
+            left_[id_] = f;
+            (alerts_[id_] || (alerts_[id_] = {n: f.getName()})).a = at_;
+            inboxAlertsSet_(alerts_); // 바로 저장(이번 실행이 도중에 끊겨도 다시 반영하지 않게)
+          }
+          if(data){ try{ notifyImmediate_(ss, data); }catch(ntErr){ Logger.log('반영 알림 실패(반영은 됨): ' + ntErr); } }
+          if(moved_ && alerts_[id_]){
+            if(alerts_[id_].f) sendTelegramMessage_(`✅ <b>인박스 파일 처리됨</b>\n파일: ${escapeHtml_(f.getName())}\n(앞서 실패로 알려 드린 파일이 이번에 정상 반영됐어요)`);
             delete alerts_[id_];
           }
         } catch(fileErr){
@@ -3187,8 +3243,8 @@ function processInbox_(ss, opts){
             a_.f = Date.now();
             sendTelegramMessage_(
               `⚠️ <b>데이터 처리 실패</b> (이 파일은 1번만 알려요)\n` +
-              `파일: ${f.getName()}\n` +
-              `이유: ${inboxErrText_(fileErr)}\n` +
+              `파일: ${escapeHtml_(f.getName())}\n` +
+              `이유: ${escapeHtml_(inboxErrText_(fileErr))}\n` +
               `파일은 인박스에 남아 1분마다 다시 시도해요. Claude 채팅에 이 메시지를 보여 주시면 고친 파일로 다시 올려요.`
             );
           }
@@ -3199,7 +3255,7 @@ function processInbox_(ss, opts){
         const f = left_[id_], a_ = alerts_[id_] || {n: f.getName()};
         if(!a_.f && !a_.s && Date.now() - f.getDateCreated().getTime() > INBOX_STUCK_MS_){
           a_.s = Date.now(); alerts_[id_] = a_;
-          sendTelegramMessage_(`⏳ <b>인박스 파일이 10분 넘게 처리되지 않았어요</b>\n파일: ${f.getName()}\n(실패는 아니고 계속 뒤로 밀리는 중 — 1번만 알려요. 오래 그대로면 Claude 채팅에 알려 주세요)`);
+          sendTelegramMessage_(`⏳ <b>인박스 파일이 10분 넘게 처리되지 않았어요</b>\n파일: ${escapeHtml_(f.getName())}\n(${a_.a ? '내용은 반영됐고 파일만 옮기지 못하는 중' : '실패는 아니고 계속 뒤로 밀리는 중'} — 1번만 알려요. 오래 그대로면 Claude 채팅에 알려 주세요)`);
         }
       });
       Object.keys(alerts_).forEach(id_ => { if(!left_[id_]) delete alerts_[id_]; }); // 처리됐거나 인박스에서 지운 파일
@@ -3458,6 +3514,7 @@ function handleBrief_(ss, e){
  */
 const BACKUP_FOLDER_NAME_ = '바디리컴포지션 서버 백업';
 const BACKUP_KEEP_DAYS_ = 30;
+const BACKUP_RETRY_MS_ = 30 * 60 * 1000;
 const BACKUP_SKIP_SHEETS_ = ['DailyScore', 'WeeklyScore', 'ReportHistory', 'HC_Compare', 'HC_StepMin']; // HC_Compare는 하루 1번 다시 만드는 비교표(2026-12-08a)
 const BACKUP_FILE_RE_ = /^body-backup-(\d{4}-\d{2}-\d{2})\.json$/;
 function backupFolder_(){
@@ -3478,6 +3535,8 @@ function dailyServerBackup_(ss, force){
   if(!force){
     if(props.getProperty('BODY_BACKUP_DATE') === today) return null;
     if(Number(Utilities.formatDate(now, tz, 'H')) < 3) return null;
+    if(now.getTime() - Number(props.getProperty('BODY_BACKUP_TRY_MS') || 0) < BACKUP_RETRY_MS_) return null; // 2026-12-31-d: 실패하면 30분 뒤 다시(예전엔 1분마다 시트 전체를 다시 읽음)
+    props.setProperty('BODY_BACKUP_TRY_MS', String(now.getTime()));
   }
   const out = {app:'body-recomp', at: Utilities.formatDate(now, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), codeVersion: CODE_VERSION_, sheets:{}};
   const counts = {};
@@ -3490,9 +3549,10 @@ function dailyServerBackup_(ss, force){
   });
   const folder = backupFolder_();
   const fname = 'body-backup-' + today + '.json';
-  const old = folder.getFilesByName(fname);
-  while(old.hasNext()) old.next().setTrashed(true); // 같은 날 다시 만들면(지금 백업) 새 것만 남김
+  const old = [], oldIt = folder.getFilesByName(fname);
+  while(oldIt.hasNext()) old.push(oldIt.next());
   const file = folder.createFile(fname, JSON.stringify(out), 'application/json');
+  old.forEach(f => f.setTrashed(true)); // 같은 날 다시 만들면(지금 백업) 새 것만 남김 — 새 파일이 만들어진 뒤에 치운다(2026-12-31-d)
   file.setDescription(JSON.stringify(counts));
   props.setProperty('BODY_BACKUP_DATE', today);
   const cutoff = Utilities.formatDate(new Date(now.getTime() - BACKUP_KEEP_DAYS_ * 86400000), tz, 'yyyy-MM-dd');
@@ -3699,9 +3759,12 @@ function doGet(e){
  * 대기 5초: 앱의 저장 요청 시간 예산(30초 중 남은 시간, 최소 8초) 안에 들도록.
  */
 const WRITE_LOCK_WAIT_MS_ = 5000;
-function withWriteLock_(fn){
+/** 2026-12-31-d: 잠금을 기다리는 동안 다른 실행이 시트를 바꿨을 수 있으므로, 기다리기 전에 읽어 둔 것(시트·Meta)을 버리고 새로 읽게 한다. */
+function freshRead_(){ invalidateSheetCache_(); META_CACHE_ = null; }
+function withWriteLock_(fn, waitMs){
   const lock = LockService.getScriptLock();
-  if(!lock.tryLock(WRITE_LOCK_WAIT_MS_)) return {busy: true};
+  if(!lock.tryLock(waitMs || WRITE_LOCK_WAIT_MS_)) return {busy: true};
+  freshRead_();
   try{ return {busy: false, value: fn()}; }
   finally{ try{ lock.releaseLock(); }catch(lErr){ Logger.log('잠금 해제 실패(무시): ' + lErr); } }
 }
@@ -4333,7 +4396,7 @@ function hcWriteSteps_(ss, dates){
   const dist = hcRead_(ss, HC_SHEETS_.other).rows.filter(r => r.type === 'distance' && want[r.date]);
   let cur = []; try{ cur = readSheet_(ss, SHEETS.steps).filter(r => want[String(r.date).slice(0, 10)]); }catch(e){}
   const recs = hcStepsRecords_(steps, dist, cur, hcKstIso_(Date.now()));
-  if(recs.length) upsertSheet_(ss, SHEETS.steps, recs, null, ['km', 'kcal', 'floors']);
+  if(recs.length) upsertSheet_(ss, SHEETS.steps, recs, null, ['km', 'kcal', 'floors'], ['updatedAt']); // 2026-12-31-d: 걸음 수가 그대로면 수정 시각도 그대로(재전송 때마다 새 기록처럼 보여 앱에서 지우거나 고친 값이 되돌아가지 않게)
 }
 /** (순수) HC_Steps 줄 → Steps 레코드. km은 보내지 않아 시트 값 유지, 단 시트 km이 그날 HC 거리(소수 둘째 자리)와 같으면 08f가 잘못 적은 값이라 null로 지움. */
 function hcStepsRecords_(stepRows, distRows, curRows, nowIso){
@@ -4555,7 +4618,7 @@ function hcRegisterCardio_(ss, nowMs){
   if(held.length) sendTelegramMessage_(held.map(h => escapeHtml_(hcHoldText_(h))).join('\n\n'));
   hcAutoRegSave_(plan.claims, today);
   if(!plan.inserts.length) return 0;
-  try{ refreshDailyScoresForPayload_(ss, {workouts: plan.inserts}); }catch(sErr){ Logger.log('자동 등록 뒤 점수 다시 계산 실패: ' + sErr); }
+  try{ refreshDailyScoresForPayload_(ss, {workouts: plan.inserts}); }catch(sErr){ scorePendSave_(scorePendMerge_({workouts: plan.inserts})); propsFlush_(); Logger.log('자동 등록 뒤 점수 다시 계산 실패: ' + sErr); }
   sendTelegramMessage_(plan.inserts.map(r => '⌚ 유산소 등록: ' + Number(r.date.slice(5, 7)) + '/' + Number(r.date.slice(8, 10)) + ' ' + escapeHtml_(r.name)
     + (r.durationMin ? ' · ' + Math.round(r.durationMin) + '분' : '') + (r.calories ? ' · ' + r.calories + 'kcal' : '')).join('\n'));
   return plan.inserts.length;
@@ -4887,13 +4950,16 @@ function hcReplay_(reset){
   const ss = SpreadsheetApp.getActiveSpreadsheet(); let done = 0, fail = 0, last = cursor;
   if(reset && files.length){ // 하루 걸음은 날짜로 덮어쓰기라, 규칙이 바뀌어 '건너뜀'이 된 날은 옛 값이 남는다 → 남아 있는 원본이 만든 줄만 지우고 다시 쌓기(원본이 지워진 옛 날짜는 그대로)
     const oldest = hcMs_(hcReplayRec_(files[0].getName()));
-    if(oldest !== null) hcDropStepsSince_(ss, oldest - 1000);
+    if(oldest !== null && withWriteLock_(() => hcDropStepsSince_(ss, oldest - 1000), 20000).busy) return {ok: false, error: '서버가 다른 기록을 정리하는 중이에요. 잠시 뒤 다시 눌러 주세요.'};
   }
   for(let i = 0; i < files.length; i++){
     if(Date.now() - t0 > 80000) break;
     const f = files[i]; const nm = f.getName();
     const rec = hcReplayRec_(nm);
-    try{ hcApply_(ss, JSON.parse(f.getBlob().getDataAsString('UTF-8')), rec); done++; }catch(err){ fail++; }
+    // 2026-12-31-d: 파일마다 잠금(워치 전송·앱 저장과 겹치면 줄이 사라짐). 못 얻으면 여기까지만 하고 남은 것은 다음 호출이 이어서.
+    let busy_ = false;
+    try{ busy_ = withWriteLock_(() => hcApply_(ss, JSON.parse(f.getBlob().getDataAsString('UTF-8')), rec), 20000).busy; if(!busy_) done++; }catch(err){ fail++; }
+    if(busy_) break;
     last = nm; props.setProperty('HC_REPLAY_CURSOR', last);
   }
   const more = files.length > done + fail;
