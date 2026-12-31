@@ -747,4 +747,36 @@ add('서버: 운동 삭제가 실패하면 다음 저장 때 다시 지움(지�
 add('운동 부위 추정: 앱 = 서버(보조운동·"하체 없음" 문구 제외)', [[], [], ['가슴'], ['가슴'], []], partApp);
 add('운동 부위 추정: 서버 값', partApp, partW.map(w => [...loadGas('gas/Code.gs').inferPartsForEntry_(w)]));
 
+// ㉓ 버그 총점검 3차(2026-12-31-e) — 화면 계산: 빈 값·체중만 잰 날·입력칸에 없는 값
+const s23 = await withApp('index.html', (page) => page.evaluate(async () => {
+  const out = {}, D = n => { const d = new Date(); d.setDate(d.getDate() - n); return toLocalISO(d); }, main = () => document.querySelector('main').innerText;
+  window.confirm = () => true; window.alert = () => {}; window.fetch = async () => new Response('{}');
+  const reset = () => { ['inbody', 'workouts', 'meals', 'steps', 'waist', 'sideEffects'].forEach(k => state[k] = []); editingCell = null; };
+  const only = { muscle: null, fat: null, fatPct: null, bmr: null };
+  const ib = (n, from) => Array.from({ length: n }, (_, i) => ({ date: D(n - 1 - i), weight: 70, muscle: 32, fat: 14, fatPct: 20, bmr: 1580, ...(i >= from ? only : {}) }));
+  reset(); state.inbody = ib(20, 11);
+  const g = computeFatGoalStatus(sortedInbody()); out.only9 = [g.ma7Last, g.goals.every(x => x.ma7Done === (20 <= x.pct))];
+  reset(); state.inbody = ib(3, 0);
+  out.first = ['dashboard', 'change', 'goal'].map(t => { setTab(t); return /오류가 발생|NaN|null/.test(main()); });
+  reset(); state.meals = [{ date: D(8), calories: 2000, protein: 150 }, { date: D(9), calories: null, protein: null, creatine: 3 }];
+  setTab('log'); out.blankMeal = [/null/.test(main() + dayRow(D(9), null, [], state.meals[1], null)), /목표 미달/.test(dayRow(D(9), null, [], state.meals[1], null))];
+  reset(); state.workouts = [{ id: 'a', date: D(1), name: '걷기', part: '유산소', durationMin: 40 }]; state.steps = [{ date: D(1), steps: 8000 }, { date: D(2), steps: null }];
+  setTab('workout'); out.steps = [/오류가 발생/.test(main()), /8,000/.test(main())];
+  out.gym = ['5,000kg', '5000', 5000, '', '0kg'].map(volume => isGymDay_({ part: '하체', volume }));
+  reset(); state.inbody = ib(3, 9); const cell = (f, v) => { editingCell = { table: 'inbody', date: D(0), field: f }; saveEditCell('inbody', D(0), f, v); return state.inbody[2][f]; };
+  out.cell = [cell('weight', ''), cell('weight', '-5'), cell('weight', '70.4'), cell('muscle', '')];
+  reset(); state.workouts = [{ id: 'a', date: D(1), name: '랫풀다운', part: '등', volume: '900kg', exercises: [{ name: '랫풀다운', part: '등', sets: 3, reps: 10, weight: 30, rir: 2 }] }];
+  editWorkoutById('a'); modalState.form.note = 'x'; saveRecord(); out.flat = state.workouts[0].exercises[0].rir;
+  modalState.workoutJsonText = JSON.stringify({ date: D(2), name: '스쿼트', part: '하체', exercises: [{ name: '스쿼트', sets: [{ weight: 60, reps: 10 }] }] });
+  const old = document.getElementById('workout-json-input'); if (old) old.remove(); importWorkoutJSON(); out.json = (state.workouts[1].exercises || []).length;
+  return out;
+}));
+add('화면: 체중만 9번 이어 재도 체지방률 7번 평균은 마지막 실측 평균(0%·목표 달성으로 안 읽힘)', [20, true], s23.only9);
+add('화면: 체중만 있는 새 기기에서도 홈·변화·목표가 열림', [false, false, false], s23.first);
+add('화면: 크레아틴만 적은 날에 null·목표 미달이 안 붙음', [false, false], s23.blankMeal);
+add('화면: 걸음 칸이 빈 줄이 있어도 운동 화면이 열림', [false, true], s23.steps);
+add('근력일: 볼륨 "5,000kg"도 서버와 같이 근력으로 셈', [true, true, true, false, false], s23.gym);
+add('표 직접 수정: 체중 비우기·0 이하는 저장 안 함, 다른 칸 비우기는 됨', [70, 70, 70.4, null], s23.cell);
+add('운동 수정·붙여넣기: 입력칸에 없는 값(rir)·세트 기록 유지', [2, 1], [s23.flat, s23.json]);
+
 report(results);
