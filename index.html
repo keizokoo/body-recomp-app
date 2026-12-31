@@ -340,8 +340,8 @@ input.inline-edit-input{width:64px; background:var(--panel); border:1.5px solid 
 .guide-num{font-family:var(--font-display); font-weight:700; color:var(--c-accent); flex-shrink:0; font-size:13px; padding-top:1px;}
 
 /* MODAL */
-.modal-backdrop{position:fixed; inset:0; background:var(--backdrop); backdrop-filter:blur(2px); z-index:50; display:flex; align-items:flex-end; justify-content:center;}
-@media(min-width:640px){.modal-backdrop{align-items:center;}}
+:is(.modal-backdrop,.modal-out){position:fixed; inset:0; background:var(--backdrop); backdrop-filter:blur(2px); z-index:50; display:flex; align-items:flex-end; justify-content:center;}
+@media(min-width:640px){:is(.modal-backdrop,.modal-out){align-items:center;}}
 .modal{background:var(--panel); width:100%; max-width:440px; max-height:90vh; overflow-y:auto; border-radius:var(--radius-lg) var(--radius-lg) 0 0; box-shadow:var(--shadow-md);}
 @media(min-width:640px){.modal{border-radius:var(--radius-lg);}}
 .modal-head{display:flex; justify-content:space-between; align-items:center; padding:18px 20px; border-bottom:1px solid var(--border-soft);}
@@ -586,9 +586,23 @@ main{gap:14px; padding-top:10px;}
 .rp-row{margin-top:8px;}
 .rp-top{display:flex; justify-content:space-between; font-size:13px;}
 .rp-row svg.chart{width:100%; touch-action:auto; cursor:default;}
-@media print{.party-box, .party-note{display:none;}}
-.ux-sheet{position:fixed; inset:0; z-index:60; background:var(--backdrop); display:flex; align-items:flex-end; justify-content:center;}
-.ux-sheet>div{background:var(--panel); color:var(--text); width:100%; max-width:480px; max-height:85dvh; overflow:auto; border-radius:20px 20px 0 0; padding:18px 18px calc(18px + env(safe-area-inset-bottom));}
+.save-note{position:fixed; z-index:82; left:50%; transform:translateX(-50%); bottom:calc(138px + env(safe-area-inset-bottom, 0px)); display:flex; align-items:center; gap:8px; pointer-events:none; background:var(--text); color:var(--panel); border-radius:999px; padding:10px 18px 10px 14px; font-size:14px; font-weight:600; white-space:nowrap;}
+.save-note svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round;}
+.ux-out, .modal-out{pointer-events:none;}
+/* 2026-12-31-f: 접힌 칸이 부드럽게 펼쳐지고 접힘. 지원하지 않는 브라우저·'동작 줄이기'면 예전처럼 바로 */
+@supports (interpolate-size:allow-keywords){ @media (prefers-reduced-motion:no-preference){
+  details{interpolate-size:allow-keywords;}
+  details::details-content{block-size:0; overflow-y:clip; transition:block-size .24s ease, content-visibility .24s allow-discrete;}
+  details[open]::details-content{block-size:auto;}
+}}
+.hang-timer{position:fixed; inset:0; z-index:65; display:flex; flex-direction:column; background:var(--panel); color:var(--text); padding:16px 16px calc(16px + env(safe-area-inset-bottom)); text-align:center;}
+.ht-main{flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; width:100%; background:none; border:0; color:inherit; font-family:var(--font-body); font-size:17px; font-weight:600; cursor:pointer;}
+.ht-num{font-family:var(--font-mono); font-size:min(44vw, 38dvh); line-height:1.05; font-weight:700; font-variant-numeric:tabular-nums;}
+.hang-timer.is-ready .ht-num{color:var(--text-faint);}
+.ht-hint{font-size:13px; font-weight:500; color:var(--text-dim);}
+@media print{.party-box, .party-note, .save-note, .hang-timer{display:none;}}
+:is(.ux-sheet,.ux-out){position:fixed; inset:0; z-index:60; background:var(--backdrop); display:flex; align-items:flex-end; justify-content:center;}
+:is(.ux-sheet,.ux-out)>div{background:var(--panel); color:var(--text); width:100%; max-width:480px; max-height:85dvh; overflow:auto; border-radius:20px 20px 0 0; padding:18px 18px calc(18px + env(safe-area-inset-bottom));}
 .ux-line{display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid var(--border-soft); font-size:14px;}
 button.ux-go{width:100%; min-height:44px; background:none; border:0; border-top:1px solid var(--border-soft); font:inherit; font-size:14px; color:var(--text); cursor:pointer; align-items:center; margin-top:8px;}
 .ux-tap{cursor:pointer;} .ux-chev{align-self:center; color:var(--text-faint);}
@@ -697,7 +711,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2026-12-31-e (화면 계산 버그 총점검 3차. 짝: Code.gs 2026-12-31a)';
+const APP_BUILD_VERSION = '2026-12-31-f (잠·심박 그래프, 매달리기 초시계, 창 움직임·저장 ✓. 짝: Code.gs 2026-12-31a)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1827,9 +1841,11 @@ function loadArr(key, seed){
   }catch(e){ return seed; }
 }
 let saveFailWarned_ = false;
+let saveFails_ = 0; // 이 기기에 저장하지 못한 횟수(저장 ✓를 잘못 띄우지 않게)
 function saveArr(key, arr){
   try{ localStorage.setItem(key, JSON.stringify(arr)); }
   catch(e){
+    saveFails_++;
     console.error('저장 실패', e);
     try{ window.dispatchEvent(new ErrorEvent('error', { message: '저장 실패(' + key + ', 저장공간 초과 가능): ' + (e && e.name || e) })); }catch(x){}
     if(!saveFailWarned_){ saveFailWarned_ = true; setTimeout(() => alert('이 기기에 저장하지 못했어요. 저장공간이 가득 찼을 수 있어요.\n설정 탭 맨 아래 "저장공간"을 확인하고, "지금 동기화"로 시트에 먼저 올려 주세요.'), 0); }
@@ -2058,6 +2074,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2026-12-31-f','변화 → 그래프의 크레아틴 아래에 워치가 보낸 잠 시간과 밤 최저 심박 그래프가 생겼어요. 턱걸이·매달리기 기록 창의 "초시계로 재기"를 누르면 5초 뒤 재기 시작하고, 화면을 누르면 초가 적혀요. 창은 아래에서 올라오고 내려가며, 접힌 칸은 부드럽게 펼쳐지고, 저장하면 ✓가 잠깐 보여요(휴대폰 "동작 줄이기"를 켜면 움직임 없이).'],
   ['2026-12-31-e','화면 버그를 고쳤어요. 여행처럼 체중만 7번 넘게 이어 재면 홈 체지방률이 0.00%로 보이던 것, 걸음 칸이 빈 날이 하나라도 있으면 운동 화면이 안 열리던 것, 크레아틴만 적은 날에 null이 보이고 주 평균 칼로리가 낮아지던 것, 볼륨을 직접 적은 근력 기록이 앱에서만 횟수에 빠지던 것 등이에요. 점수 기준은 그대로예요.'],
   ['2026-12-31-d','서버 버그를 고쳤어요(Code.gs 2026-12-31a와 짝, 화면은 그대로). 두 기기가 거의 동시에 저장하면 늦게 온 옛 값이 새 값을 덮던 것, 체중만 잰 날 텔레그램에 이상한 글자가 나오던 것, 채팅 업로드 파일을 옮기지 못하면 1분마다 같은 알림이 오던 것 등이에요. 점수 기준은 그대로예요.'],
   ['2026-12-31-c','저장·동기화 버그를 고쳤어요. 지운 날짜에 다시 넣은 기록이 동기화 뒤 사라지던 것, 운동 이름을 고치면 옛 이름 기록이 다시 생기던 것, 채팅으로 올린 기록을 앱에서 고치면 옛 값으로 돌아가던 것, 백업 복원이 다음 동기화 때 취소되던 것 등이에요. 입력창은 2,100처럼 쉼표가 있어도 읽고, 없는 날짜는 저장하지 않아요. 점수 기준은 그대로예요.'],
@@ -2796,7 +2813,7 @@ function auxDraftFor_(date){
     pullDirty:false, hangDirty:false, more:false};
 }
 function auxSheet_(date){
-  uxCloseSheet_();
+  uxCloseSheet_(true);
   auxDraft_ = auxDraftFor_(date || todayISO());
   const el = document.createElement('div');
   el.className = 'ux-sheet aux-sheet';
@@ -2805,6 +2822,7 @@ function auxSheet_(date){
   el.addEventListener('click', e => { if(e.target.closest('.ux-close') || (e.target===el && !auxDraft_.pullDirty && !auxDraft_.hangDirty)){ uxCloseSheet_(); uxBackGuard_(); } });
   document.body.appendChild(el);
   auxSheetRender_();
+  sheetIn_(el);
   uxBackGuard_();
 }
 function auxSheetRender_(){
@@ -2837,6 +2855,7 @@ function auxSheetRender_(){
     ${d.sets.length<10 ? '<button type="button" class="aux-chip" onclick="auxDraft_.sets.push({reps:\'\',tried:\'\',rir:\'\'}); auxSheetRender_()">＋ 세트</button>' : ''}
     <b style="display:block; margin-top:16px;">매달리기(초)</b>
     <div class="aux-hangs">${hangs}${d.hangs.length<6 ? '<button type="button" class="aux-chip" onclick="auxDraft_.hangs.push({sec:\'\',max:false}); auxSheetRender_()">＋ 칸</button>' : ''}</div>
+    <button type="button" class="aux-chip" style="margin-top:8px;" onclick="hangTimerOpen_()">초시계로 재기</button>
     <button type="button" class="ux-close" style="background:var(--c-good); color:#fff;" onclick="event.stopPropagation(); auxSave_()">${day?'고쳐서 저장':'한 번에 저장'}</button>
     <button type="button" class="ux-close" style="background:transparent; color:var(--text-dim); margin-top:4px;">닫고 돌아가기</button>`;
   box.scrollTop = top;
@@ -2861,7 +2880,7 @@ function auxDate_(date){
   auxSheetRender_();
 }
 function auxSave_(){
-  const d = auxDraft_, day = auxDaily_().find(x => x.date===d.date);
+  const fails = saveFails_, d = auxDraft_, day = auxDaily_().find(x => x.date===d.date);
   const setsIn = d.sets.map(x => ({reps:parseInt(x.reps,10), tried:parseInt(x.tried,10), rir:x.rir})).filter(x => x.reps>0);
   const hangs = d.hangs.map(h => ({sec:Number(h.sec), max:!!h.max})).filter(h => h.sec>0);
   if(setsIn.some(x => x.tried>0 && x.tried<x.reps)){ alert('시도 횟수는 정상 반복 횟수보다 작을 수 없어요.'); return; }
@@ -2873,8 +2892,70 @@ function auxSave_(){
     if(day && !d.pullDirty && !d.hangDirty){ uxCloseSheet_(); uxBackGuard_(); return; }
     alert('횟수나 초를 먼저 넣어 주세요.'); return;
   }
-  if(auxUpsertDay_(d.date, patch)){ uxCloseSheet_(); uxBackGuard_(); }
+  if(auxUpsertDay_(d.date, patch)){
+    uxCloseSheet_(); uxBackGuard_();
+    if(saveFails_===fails && auxDaily_().some(x => x.date===d.date)) savedMark_();
+  }
 }
+/* 2026-12-31-f: 매달리기 초시계 — 5초 준비 뒤 재고, 화면을 누르면 멈추면서 첫 빈 칸에 초를 적는다(저장은 기록 창의 저장 버튼으로).
+   실제 시각으로 재므로 화면이 잠깐 가려져도 맞다. 재는 동안 화면이 꺼지지 않게 하고(지원할 때만) 시작·끝에 진동. */
+const HANG_READY_S_ = 5;
+let hangTimer_ = null;
+/** 초를 적을 칸: 첫 빈 칸, 없으면 새 칸(6칸까지), 다 찼으면 -1 */
+function hangSlot_(hangs){
+  const i = hangs.findIndex(h => !(Number(h.sec)>0));
+  return i>=0 ? i : hangs.length<6 ? hangs.length : -1;
+}
+function hangTimerOpen_(){
+  if(hangTimer_ || !auxDraft_) return;
+  const slot = hangSlot_(auxDraft_.hangs);
+  if(slot<0){ alert('매달리기 칸 6개가 모두 찼어요. 한 칸을 비우고 다시 눌러 주세요.'); return; }
+  const el = document.createElement('div');
+  el.className = 'hang-timer is-ready';
+  el.setAttribute('role','dialog'); el.setAttribute('aria-modal','true'); el.setAttribute('aria-label','매달리기 초시계');
+  el.innerHTML = `<button type="button" class="ht-main" onclick="hangTimerStop_()"><span class="ht-top"></span><span class="ht-num"></span><span class="ht-hint"></span></button>
+    <button type="button" class="ux-close" style="background:transparent; color:var(--text-dim); border:1px solid var(--border);" onclick="hangTimerClose_()">적지 않고 닫기</button>`;
+  document.body.appendChild(el);
+  hangTimer_ = {el, slot, start:Date.now() + HANG_READY_S_*1000, running:false, lock:null, tick:setInterval(hangTimerDraw_, 100)};
+  hangTimerDraw_();
+  hangTimerAwake_();
+}
+function hangTimerDraw_(){
+  const t = hangTimer_; if(!t) return;
+  const ms = Date.now() - t.start, set = (c, v) => { const n = t.el.querySelector(c); if(n.textContent!==v) n.textContent = v; };
+  if(ms>=0 && !t.running){ t.running = true; t.el.classList.remove('is-ready'); hangBuzz_(150); }
+  set('.ht-top', t.running ? `매달리기 ${t.slot+1}번째` : '매달릴 준비');
+  set('.ht-num', String(t.running ? Math.floor(ms/1000) : Math.ceil(-ms/1000)));
+  set('.ht-hint', t.running ? '내려오면 화면을 누르세요' : '0이 되면 재기 시작해요');
+}
+function hangTimerStop_(){
+  const t = hangTimer_; if(!t) return;
+  const sec = Math.floor((Date.now() - t.start)/1000);
+  if(sec<1) return; // 준비 중이거나 막 시작했을 때 잘못 누른 것
+  const hangs = auxDraft_.hangs;
+  if(t.slot>=hangs.length) hangs.push({sec:'', max:false});
+  hangs[t.slot].sec = sec;
+  auxDraft_.hangDirty = true;
+  hangBuzz_([200, 80, 200]);
+  hangTimerClose_();
+  auxSheetRender_();
+}
+function hangTimerClose_(){
+  const t = hangTimer_; if(!t) return;
+  hangTimer_ = null;
+  clearInterval(t.tick);
+  if(t.lock) t.lock.release().catch(() => {});
+  t.el.remove();
+}
+function hangBuzz_(p){ try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
+async function hangTimerAwake_(){
+  const t = hangTimer_; if(!t || !navigator.wakeLock) return;
+  try{
+    const lock = await navigator.wakeLock.request('screen');
+    if(hangTimer_===t) t.lock = lock; else lock.release().catch(() => {});
+  }catch(e){} // 절전 모드 등으로 거절되면 그냥 잰다
+}
+document.addEventListener('visibilitychange', () => { if(!document.hidden) hangTimerAwake_(); }); // 화면이 가려지면 풀리므로 다시 요청
 function deleteAuxDay_(date){
   const day = auxDaily_().find(d => d.date===date);
   if(!day || !day.ids.length) return;
@@ -3757,8 +3838,13 @@ function render(){
   // 2026-10-05-e 수정: 수정/입력 팝업은 앱 화면(#app) 바깥(<body>)에 따로 붙는데, 위 app.innerHTML 교체로는 지워지지 않아
   // ✕·저장(둘 다 closeModal→render 호출)을 눌러도 팝업이 그대로 남던 문제(2026-10-05 정희님 제보). 다시 그리기 전에 남은 팝업을 모두 지운다.
   // 같은 이유로 자동 동기화 등으로 render가 불릴 때마다 팝업이 겹겹이 쌓이던 것도 함께 해결.
-  document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
-  if(modalState.open) renderModal();
+  const oldModal_ = [...document.querySelectorAll('.modal-backdrop')], lastModal_ = oldModal_.pop();
+  oldModal_.forEach(el => el.remove());
+  if(modalState.open){
+    if(lastModal_) lastModal_.remove(); // 이미 열려 있던 창을 다시 그릴 때는 움직이지 않는다
+    renderModal();
+    if(!lastModal_) sheetIn_(document.querySelector('.modal-backdrop'));
+  } else if(lastModal_) sheetOut_(lastModal_);
   try{ chartMotion_(); }catch(e){ console.error('그래프 움직임 실패', e); }
   try{ numMotion_(); }catch(e){ console.error('숫자 효과 실패', e); }
   try{ partyCheck_(); }catch(e){ console.error('달성 축하 실패', e); }
@@ -5781,6 +5867,7 @@ function renderDashboard(view){
                 + bodyTypeSummaryCard_(bodyTypeStats_(ibAll_)) // 2026-12-27-h: 인바디 유형 2장 → 크레아틴 → 허리둘레(1칸씩)
                 + bodyTypeScatterCard_(ibAll_)
                 + renderCreatineSection(ib)
+                + sleepCards_()
                 + renderWaistCard_();
             })()}
           </div>
@@ -5837,7 +5924,7 @@ function uxCardioList_(ws, line){
     + '<p class="p-dim" style="margin:10px 0 0;">30분 이상 또는 3km 이상인 기록의 시간을 더해요.</p>';
 }
 function uxSheet_(kind){
-  uxCloseSheet_();
+  uxCloseSheet_(true);
   const t = uxToday_(), line = (a,b) => `<div class="ux-line"><span>${a}</span><span>${b}</span></div>`;
   let body;
   if(kind==='strength'){
@@ -5858,16 +5945,57 @@ function uxSheet_(kind){
   uxOpenSheet_(body);
 }
 function uxOpenSheet_(body){
-  uxCloseSheet_();
+  uxCloseSheet_(true);
   const el = document.createElement('div');
   el.className = 'ux-sheet';
   el.innerHTML = `<div role="dialog" aria-modal="true">${body}<button type="button" class="ux-close">닫고 돌아가기</button></div>`;
   // 창 안의 수정·삭제는 버튼의 onclick이 먼저 돌고, 그 뒤 여기서 창을 닫는다
   el.addEventListener('click', e => { if(e.target===el || e.target.closest('.ux-close') || e.target.closest('.row-actions button')){ uxCloseSheet_(); uxBackGuard_(); } });
   document.body.appendChild(el);
+  sheetIn_(el);
   uxBackGuard_();
 }
-function uxCloseSheet_(){ document.querySelectorAll('.ux-sheet').forEach(x=>x.remove()); }
+/* now=true: 다른 창을 바로 열 때(움직임 없이 치움) */
+function uxCloseSheet_(now){
+  hangTimerClose_();
+  document.querySelectorAll('.ux-sheet').forEach(x => now ? x.remove() : sheetOut_(x));
+}
+/* 2026-12-31-f: 창이 아래에서 올라오고 내려간다(넓은 화면 가운데 창은 살짝만). 내려가는 창은 이름을 바꿔 '열린 창'으로 세지 않고, 누를 수도 없다. */
+const SHEET_MS_ = 220;
+function sheetAnim_(el, out){
+  const panel = el.firstElementChild, mid = getComputedStyle(el).alignItems==='center';
+  const o = {duration:SHEET_MS_, easing:'cubic-bezier(.2,.8,.3,1)', direction:out ? 'reverse' : 'normal', fill:out ? 'both' : 'none'};
+  el.animate([{backgroundColor:'transparent', backdropFilter:'none'}, {}], o);
+  if(panel) panel.animate(mid ? [{transform:'translateY(24px)', opacity:0}, {transform:'none', opacity:1}] : [{transform:'translateY(100%)'}, {transform:'none'}], o);
+}
+function sheetIn_(el){
+  if(!el) return;
+  document.querySelectorAll(el.classList.contains('ux-sheet') ? '.ux-out' : '.modal-out').forEach(x => x.remove());
+  if(el.animate && !reduceMotion_()) sheetAnim_(el, false);
+}
+function sheetOut_(el){
+  if(!el.animate || reduceMotion_()){ el.remove(); return; }
+  const modal = el.classList.contains('modal-backdrop');
+  el.classList.remove('modal-backdrop', 'ux-sheet');
+  el.classList.add(modal ? 'modal-out' : 'ux-out');
+  el.removeAttribute('id');
+  el.inert = true;
+  sheetAnim_(el, true);
+  setTimeout(() => el.remove(), SHEET_MS_);
+}
+/* 2026-12-31-f: 저장한 뒤 ✓ — 이 기기에 저장됐을 때만 부른다(시트로 보낸 결과는 위쪽 동기화 표시) */
+function savedMark_(){
+  document.querySelectorAll('.save-note').forEach(x => x.remove());
+  const el = document.createElement('div');
+  el.className = 'save-note'; el.setAttribute('role','status');
+  el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.6 4.6L19 7.5" pathLength="1" stroke-dasharray="1"/></svg><span>저장했어요</span>';
+  document.body.appendChild(el);
+  if(el.animate && !reduceMotion_()){
+    el.animate([{opacity:0},{opacity:1}], {duration:140});
+    el.querySelector('path').animate([{strokeDashoffset:1},{strokeDashoffset:0}], {duration:320, delay:100, easing:'ease-out', fill:'backwards'});
+  }
+  setTimeout(() => el.remove(), 1600);
+}
 /* 폰 뒤로 가기: 창이 열려 있으면 창만 닫고, 다른 화면이면 홈으로. 더 닫을 것이 없으면 원래대로 앱을 나간다. */
 let uxSkipPop_ = false;
 function uxBackGuard_(){
@@ -5881,6 +6009,7 @@ function uxBackGuard_(){
 }
 window.addEventListener('popstate', () => {
   if(uxSkipPop_){ uxSkipPop_ = false; uxBackGuard_(); return; }
+  if(hangTimer_){ hangTimerClose_(); uxBackGuard_(); return; } // 초시계만 닫고 적던 기록 창은 남긴다
   if(document.querySelector('.ux-sheet')){ uxCloseSheet_(); uxBackGuard_(); }
   else if(modalState.open) closeModal();
   else if(state.tab!=='dashboard') setTab('dashboard');
@@ -6249,6 +6378,58 @@ function chartCardMA_(title, data, key, unit, colorVar, goal, maMap, extra){
     ${lineChartSVG(data, key, colorVar, {goal, maMap, unit, h:94, shadeMap: extra.shadeMap})}
     ${data.some(d=>d._alc && !d._ex && d[key]!=null) ? `<div style="font-size:12px; color:var(--text-faint); margin-top:4px;"><span style="color:var(--c-warn)">○</span> 음주 다음날</div>` : ''}
   </div>`;
+}
+/* 2026-12-31-f: 잠·밤 최저 심박 그래프 — 서버 Meta sleepNights([깬 날짜, 잔 분, 수면 중 최저 심박], 최근 40밤)를 보여 주기만 한다(판정 없음).
+   기록이 없는 밤도 날짜 칸은 두고 비운다. 평균은 그날까지 7일 중 기록이 3밤 이상일 때만. */
+function sleepRows_(nights){
+  const ok = {};
+  (Array.isArray(nights) ? nights : []).forEach(n => { if(Array.isArray(n) && normDate_(n[0]) && Number(n[1])>0) ok[normDate_(n[0])] = {min:Number(n[1]), hr:Number(n[2])>0 ? Number(n[2]) : null}; });
+  const ds = Object.keys(ok).sort(), rows = [];
+  if(!ds.length) return rows;
+  for(const d = new Date(ds[0]+'T12:00:00'); toLocalISO(d)<=ds[ds.length-1]; d.setDate(d.getDate()+1)){
+    const date = toLocalISO(d);
+    rows.push({date, min:ok[date] ? ok[date].min : null, hr:ok[date] ? ok[date].hr : null});
+  }
+  const ma = (i, k) => { const v = rows.slice(Math.max(0,i-6), i+1).map(r => r[k]).filter(x => x!==null); return v.length>=3 ? v.reduce((a,b)=>a+b,0)/v.length : null; };
+  rows.forEach((r,i) => { r.minMA = ma(i,'min'); r.hrMA = ma(i,'hr'); });
+  return rows;
+}
+function sleepDur_(min){ const m = Math.round(min); return `${Math.floor(m/60)}시간${m%60 ? ` ${m%60}분` : ''}`; }
+function sleepChart_(rows, k, color, label){
+  const w=300, h=94, padL=34, padR=6, padT=8, padB=18, bars = k==='min';
+  const vals = rows.map(r => r[k]).filter(v => v!==null);
+  let lo = 0, hi = Math.max(8, Math.ceil(Math.max(...vals)/60)) * 60, ticks = [0, 240, 480];
+  if(!bars){ lo = Math.floor(Math.min(...vals)) - 2; hi = Math.ceil(Math.max(...vals)) + 2; if((hi-lo)%2) hi++; ticks = [lo, (lo+hi)/2, hi]; }
+  const slot = (w-padL-padR)/rows.length, x = i => padL + (i+.5)*slot, y = v => padT + (1-(v-lo)/(hi-lo))*(h-padT-padB);
+  const grid = ticks.map(v => `<line x1="${padL}" x2="${w-padR}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" style="stroke:var(--c-grid)" stroke-width="1"/><text class="chart-axis" x="${padL-6}" y="${(y(v)+3).toFixed(1)}" text-anchor="end">${bars ? v/60 : v}</text>`).join('');
+  const n = Math.min(5, rows.length), idx = [...new Set(Array.from({length:n}, (_,i) => Math.round(i*(rows.length-1)/(n-1||1))))];
+  const xt = idx.map(i => `<text class="chart-axis" x="${x(i).toFixed(1)}" y="${h-4}" text-anchor="${i===rows.length-1 && i>0 ? 'end' : 'middle'}">${dLabel(rows[i].date)}</text>`).join('');
+  const bw = Math.min(14, Math.max(1.5, slot*.7));
+  let marks = '', line = '', on = false; const tips = [];
+  rows.forEach((r,i) => {
+    const v = r[k], m = r[k+'MA'];
+    if(v!==null){
+      marks += bars ? `<rect x="${(x(i)-bw/2).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0)-y(v)).toFixed(1)}" rx="${Math.min(2,bw/3).toFixed(1)}" style="fill:var(${color})" opacity="0.35"/>`
+        : `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.4" style="fill:var(${color})" opacity="0.45"/>`;
+      const f = bars ? sleepDur_ : t => String(Math.round(t));
+      tips.push([+x(i).toFixed(1), +y(v).toFixed(1), `${dLabel(r.date)} 아침 · ${bars ? '잠' : '최저 심박'} ${f(v)}${m!==null ? ` · 7일 평균 ${f(m)}` : ''}`]);
+    }
+    if(m===null){ on = false; return; }
+    line += `${on ? 'L' : 'M'}${x(i).toFixed(1)},${y(m).toFixed(1)} `; on = true;
+  });
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" style="height:${h}px" role="img" aria-label="${label}" data-tip="${esc(JSON.stringify(tips))}">${grid}${xt}<g class="${bars ? 'm-draw' : 'm-pop'}">${marks}</g><g class="m-draw"><path d="${line}" fill="none" style="stroke:var(${color})" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></g></svg>`;
+}
+function sleepCards_(){
+  const rows = sleepRows_(((state.insights||{}).sleepNights||{}).nights);
+  const card = (title, k, color, f, none) => {
+    const has = rows.filter(r => r[k]!==null), last = has[has.length-1], ma = rows.length ? rows[rows.length-1][k+'MA'] : null;
+    return `<div class="card chart-card">
+    <div class="ch-head"><span class="ch-title">${title} <span class="dim" style="font-weight:500;">7일 평균</span></span><span class="ch-now mono" style="color:var(${color})">${ma!=null ? f(ma) : '—'}</span></div>
+    ${last ? sleepChart_(rows, k, color, `${title} 그래프`) + `<div style="font-size:12px; color:var(--text-faint); margin-top:4px;">마지막 밤 ${f(last[k])} (${dLabel(last.date)} 아침) · 빈칸 = 기록 없음</div>` : `<p class="p-dim" style="margin:8px 0 0;">${none}</p>`}
+  </div>`;
+  };
+  return card('잠', 'min', '--c-neutral', sleepDur_, '워치 잠 기록이 오면 여기에 그려져요.')
+    + card('밤 최저 심박', 'hr', '--c-coral', v => String(Math.round(v)), '워치 심박이 오면 여기에 그려져요.');
 }
 function toggleTable(){ state.showTable = !state.showTable; render(); }
 let editingCell = null; // {table, date, field}
@@ -8185,7 +8366,7 @@ function moveDatedRec_(cat, from, to){
   return old;
 }
 function saveRecord(){
-  const f = modalState.form;
+  const f = modalState.form, fails = saveFails_;
   if(!f.date){ alert('날짜를 입력해주세요.'); return; }
   const nd_ = normDate_(f.date);
   if(!nd_){ alert('날짜를 2026-12-31처럼 적어 주세요.'); return; }
@@ -8270,6 +8451,7 @@ function saveRecord(){
   markUpdated();
   scheduleSaveSync_(); // 2026-10-04-a: 저장 직후 자동 동기화
   closeModal();
+  if(saveFails_===fails) savedMark_();
 }
 // 2026-08-16 추가: 삼성헬스 스크린샷을 Claude 채팅에 올리면 Claude가 이 앱의 워크아웃 레코드
 // 형식(JSON)으로 값을 만들어주고, 그걸 여기 붙여넣기만 하면 등록되게 하는 기능. 기존엔
