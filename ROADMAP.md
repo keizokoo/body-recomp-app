@@ -5,6 +5,7 @@
 > ❌ 제외 항목은 다시 제안하지 않는다.
 
 ## ✅ 완료 (코드 확인됨)
+- 실제 기록 대조에서 나온 4건(앱 2027-01-01-c / Code.gs 2027-01-01c, `isResistanceEntry_`·`hcCompare_`·`hcOtherKey_`·`fixOnce0101_`, 기준값 테스트 ㉗)
 - 주간 칼로리 가산에서 보조운동 빼기, 서버를 앱과 같게(Code.gs 2027-01-01b, `kcalWeekTargetFrom_`, 기준값 테스트 ㉖)
 - 지운 식단·인바디·걸음을 서버 점수·월 계산에서 빼기(앱 2027-01-01-a / Code.gs 2027-01-01a, `readLive_`·`tombScoreDates_`, 기준값 테스트 ㉕)
 - 잠·밤 최저 심박 그래프, 매달리기 초시계, 창·접힌 칸 움직임, 저장 ✓(앱 2026-12-31-f, `sleepCards_`·`hangTimerOpen_`·`sheetIn_`·`savedMark_`, 기준값 테스트 ㉔)

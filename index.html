@@ -711,7 +711,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2027-01-01-b (서버 주간 칼로리 가산도 앱처럼 보조운동 뺌. 짝: Code.gs 2027-01-01b)';
+const APP_BUILD_VERSION = '2027-01-01-c (근력 공백 안내가 종목 없는 근력 기록도 셈. 짝: Code.gs 2027-01-01c)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -815,6 +815,8 @@ function isGymDay_(w){
 function isStrengthEntry_(w){
   return isGymDay_(w) || inferPartsForEntry(w).some(p => BODY_PARTS.includes(p));
 }
+/** 2027-01-01-c: 근력 공백(홈 안내·골격근 신뢰도)용 — 근력 횟수에 세는 날 또는 부위를 자극한 날. 서버 checkDailyReminders와 같은 규칙. */
+function isResistanceEntry_(w){ return isGymDay_(w) || inferPartsForEntry(w).length>0; }
 /** 주간 판정: excludeDates(이미 PT·헬스장으로 근력 1회를 받은 날짜)는 홈트 운동일에서 제외(같은 날 중복 인정 금지).
  * [2026-11-30] "일수"는 그날 유효 세트가 HOME_DAY_MIN_SETS_(3) 이상인 날만 센다(세트 합계도 그 날짜만). */
 function homeWeekInfo_(workouts, dates, excludeDates){
@@ -2074,6 +2076,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2027-01-01-c','"저항운동이 N일째 없어요" 안내와 텔레그램 알림이 종목 없이 "근력운동"으로만 적힌 날도 근력으로 세요. 워치 비교표는 거리가 가까운 운동끼리 먼저 짝짓고, 겹쳐 쌓이던 하루 거리 기록은 날짜당 한 줄만 남겨요. 점수 기준은 그대로예요.'],
   ['2027-01-01-b','주간 칼로리 목표를 올려 주는 운동 칼로리에서 서버도 앱처럼 보조운동을 빼요. 앱 화면 계산은 그대로예요.'],
   ['2027-01-01-a','앱에서 지운 식단·인바디·걸음을 하루·주간 점수와 월 점검 계산에서도 빼요. 시트 줄은 그대로 남고, 같은 날짜에 다시 저장하면 다시 세요. 전에 지워 둔 날짜는 지난 점수가 조금 바뀔 수 있어요. 점수 기준은 그대로예요.'],
   ['2026-12-31-f','변화 → 그래프의 크레아틴 아래에 워치가 보낸 잠 시간과 밤 최저 심박 그래프가 생겼어요. 턱걸이·매달리기 기록 창의 "초시계로 재기"를 누르면 5초 뒤 재기 시작하고, 화면을 누르면 초가 적혀요. 창은 아래에서 올라오고 내려가며, 접힌 칸은 부드럽게 펼쳐지고, 저장하면 ✓가 잠깐 보여요(휴대폰 "동작 줄이기"를 켜면 움직임 없이).'],
@@ -2175,7 +2178,7 @@ function checkReminders(){
   // 발견한 사고가 있었다(2026-09-13). computeWorkoutInsights의 부위밸런스 로직과 동일하게
   // inferPartsForEntry(w).length>0(=실제 부위를 자극한 저항운동)만 카운트하고, 순수 유산소/휴식
   // 기록은 공백을 못 채우는 걸로 간주한다.
-  const lastResistance = [...state.workouts].filter(w => inferPartsForEntry(w).length>0).map(w=>w.date).sort().slice(-1)[0];
+  const lastResistance = [...state.workouts].filter(isResistanceEntry_).map(w=>w.date).sort().slice(-1)[0];
   if(lastResistance){
     const rGapDays = Math.round((new Date(todayD+'T00:00:00') - new Date(lastResistance+'T00:00:00'))/86400000);
     if(rGapDays>=5){
@@ -4046,7 +4049,7 @@ const MUSCLE_RELIABILITY_MEAS_GAP_DAYS = 5; // InBody 측정 불규칙 기준일
 function assessMuscleReliability(endRec){
   if(!endRec) return {reliable:true, reliabilityNote:''};
   const reasons = [];
-  const resistanceDates = state.workouts.filter(w => inferPartsForEntry(w).length>0 && w.date<=endRec.date).map(w=>w.date).sort();
+  const resistanceDates = state.workouts.filter(w => isResistanceEntry_(w) && w.date<=endRec.date).map(w=>w.date).sort();
   const lastR = resistanceDates.length ? resistanceDates[resistanceDates.length-1] : null;
   const rGap = lastR ? Math.round((new Date(endRec.date+'T00:00:00') - new Date(lastR+'T00:00:00'))/86400000) : null;
   if(rGap===null || rGap >= MUSCLE_RELIABILITY_GAP_DAYS){

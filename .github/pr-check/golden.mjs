@@ -848,4 +848,33 @@ add('저장공간이 가득 차 저장 못 하면 ✓를 띄우지 않음', 0, s
   add('주간 칼로리 목표: 앱 = 서버 / 보조운동이 있어도 주간 점수의 칼로리·목표가 없을 때와 같음', [[2650, 30, 2080, 1930, 2230], wk(none)], [app, wk(ws)]);
 }
 
+// ㉗ 실제 기록 대조에서 나온 4건(앱 2027-01-01-c / Code.gs 2027-01-01c, 정희님 결정)
+{
+  // 근력 공백: 6일 전 종목 있는 근력, 2일 전 종목 없는 '근력운동' 69분 → 안내 없음. 보조운동·유산소만 있으면 6일째
+  const mk = f => [{ date: f.day(6), name: '벤치프레스', part: '가슴', durationMin: 50 }, { date: f.day(1), name: '친업', part: '보조운동', durationMin: 40 }, { date: f.day(1), name: '걷기', part: '유산소', durationMin: 40 }];
+  const gym = f => ({ date: f.day(2), name: '근력운동', part: '근력', durationMin: 69 });
+  const srv = extra => { const f = fakeServer(); f.post({ workouts: mk(f).concat(extra ? [gym(f)] : []) }); f.msgs.length = 0; f.run().checkDailyReminders(); return f.msgs.filter(m => /저항운동이 6일째/.test(m)).length; };
+  const f0 = fakeServer();
+  const app = await withApp('index.html', (page) => page.evaluate(([a, b]) => [a, a.concat([b])].map(ws => { state.workouts = ws; return checkReminders().filter(r => /저항운동이 6일째/.test(r.title)).length; }), [mk(f0), gym(f0)]));
+  add('근력 공백 안내: 종목 없는 근력운동도 셈, 보조운동·유산소는 안 셈(앱 = 서버)', [[1, 0], [1, 0]], [app, [srv(false), srv(true)]]);
+  // 비교표: 3.74km·38분 기록은 12분·0.87km가 아니라 쉬었다 걸은 82분·3.75km와 짝. 거리가 다르면 예전처럼 시간으로
+  const c = (d, km, n) => ({ date: '2027-01-05', name: n, kind: 'cardio', durationMin: d, distanceKm: km, avgHR: 100 });
+  const cmp = (ex, hc) => gas.hcCompare_({}, {}, ex, hc, '2027-01-05', '2027-01-05', '2027-01-06').workouts.map(r => r.slice(1, 5));
+  add('워치 비교표: 거리가 같은 운동을 먼저 짝지음, 거리가 다르면 시간으로', [[['가', '긴', 44, 0.01], ['', '짧은', '', '']], [['가', '짧은', 2, 1]]],
+    [cmp([c(38, 3.74, '가')], [c(12, 0.87, '짧은'), c(82, 3.75, '긴')]), cmp([c(10, 2, '가')], [c(12, 3, '짧은')])]);
+  // 하루 거리: 이틀 전 거리가 시작 시각만 밀려 여러 번 와도 한 줄, 큰 값 유지. 시각 하나짜리·고유번호 줄은 그대로
+  const f = fakeServer(), dist = (s, m) => ({ timestamp: '2027-01-07T00:30:00+09:00', distance: [{ meters: m, start_time: s, end_time: '2027-01-06T00:00:00+09:00' }] });
+  [['2027-01-05T00:00:00+09:00', 2200], ['2027-01-05T00:04:01+09:00', 2200], ['2027-01-05T21:12:40+09:00', 780]].forEach(([s, m]) => f.run().hcApply_(f.ss, dist(s, m), '2027-01-07T00:30:00+09:00'));
+  add('워치: 잘린 날 거리가 여러 번 와도 날짜당 한 줄', [['distance|2027-01-05T00:00:00+09:00', '2027-01-05T00:00:00+09:00', 2.2]], f.rows('HC_Other').map(r => [r.hcId, r.time, r.value]));
+  // 한 번만 정리: 겹친 줄 3 → 1, 체중 줄 유지, 빠진 하루 점수가 생기고, 두 번째 실행은 아무것도 안 씀
+  const g = fakeServer(), old = (t, v) => ['2027-01-05', 'distance', '거리', t, '2027-01-06T00:00:00+09:00', v, 'km', '{}', 'distance|' + t, '', ''];
+  g.post({ inbody: [{ date: '2026-12-20', weight: 70, muscle: 32, fat: 14, fatPct: 20, bmr: 1580 }], meals: [{ date: '2026-12-22', calories: 2000, protein: 150 }] });
+  g.run().hcApply_(g.ss, { weight: [{ kilograms: 70, time: '2027-01-05T07:00:00+09:00', metadata: { id: 'w1' } }] }, '');
+  g.sheets.HC_Other.v.push(old('2027-01-05T00:04:01+09:00', 2.2), old('2027-01-05T00:00:00+09:00', 2.2), old('2027-01-05T21:12:40+09:00', 0.78));
+  g.sheets.DailyScore.v = g.sheets.DailyScore.v.slice(0, 1); g.props.HC_COMPARE_DATE = 'x';
+  g.watchLock = true; g.run().fixOnce0101_(g.ss); const r1 = [g.rows('HC_Other').map(r => r.hcId), g.rows('DailyScore').map(r => r.date), 'HC_COMPARE_DATE' in g.props, g.unlockedWrites];
+  const l = g.sheets.HC_Other.v.length; g.sheets.HC_Other.v.push(old('2027-01-05T00:09:00+09:00', 2.2)); g.run().fixOnce0101_(g.ss);
+  add('서버 1번 정리: 겹친 거리 줄·빠진 하루 점수(잠금 안에서, 두 번째부터는 안 함)', [[['distance|2027-01-05T00:00:00+09:00', 'w1'], ['2026-12-22'], false, 0], 1], [[r1[0].slice().sort(), ...r1.slice(1)], g.sheets.HC_Other.v.length - l]);
+}
+
 report(results);
