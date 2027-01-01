@@ -5,6 +5,7 @@
 > ❌ 제외 항목은 다시 제안하지 않는다.
 
 ## ✅ 완료 (코드 확인됨)
+- 화면 밝기 "기기 설정" 버튼·기기 다크모드 실시간 따르기·다크 흐린 글씨 대비(앱 2027-01-01-d, `loadThemePref_`·`effectiveTheme_`·`setTheme`)
 - 채팅으로 운동 이름을 바꾼 뒤 두 줄 되는 문제(Code.gs 2027-01-01d, `applyWorkoutRenames_`·`mergeDeletedIds_`·`dropDeletedWorkouts_`, 기준값 테스트 ㉘)
 - 실제 기록 대조에서 나온 4건(앱 2027-01-01-c / Code.gs 2027-01-01c, `isResistanceEntry_`·`hcCompare_`·`hcOtherKey_`·`fixOnce0101_`, 기준값 테스트 ㉗)
 - 주간 칼로리 가산에서 보조운동 빼기, 서버를 앱과 같게(Code.gs 2027-01-01b, `kcalWeekTargetFrom_`, 기준값 테스트 ㉖)
