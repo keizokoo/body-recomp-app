@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2027-01-01c'; // [2027-01-01c] 실제 기록 대조에서 나온 4건(정희님 결정, 앱 2027-01-01-c와 짝): 근력 공백 알림이 종목 없는 근력 기록도 셈, 워치 비교표는 거리 0.15km 이내를 먼저 짝지음, HC_Other 하루 거리는 날짜당 한 줄(겹친 줄 정리 1번), 빠진 하루 점수 5일 다시 계산 1번. 점수 공식·시트 구조 변경 없음
+const CODE_VERSION_ = '2027-01-01d'; // [2027-01-01d] 채팅으로 운동 이름을 바꾸면 옛 이름에 삭제 표시를 남기고, 삭제 표시는 덮지 않고 합쳐 저장, 앱이 다시 보낸 옛 기록은 저장 안 함(두 줄이 되던 문제). 점수 공식·시트 구조·앱 변경 없음
+// 이전: const CODE_VERSION_ = '2027-01-01c'; // [2027-01-01c] 실제 기록 대조에서 나온 4건(정희님 결정, 앱 2027-01-01-c와 짝): 근력 공백 알림이 종목 없는 근력 기록도 셈, 워치 비교표는 거리 0.15km 이내를 먼저 짝지음, HC_Other 하루 거리는 날짜당 한 줄(겹친 줄 정리 1번), 빠진 하루 점수 5일 다시 계산 1번. 점수 공식·시트 구조 변경 없음
 // 이전: const CODE_VERSION_ = '2027-01-01b'; // [2027-01-01b] 주간 칼로리 목표의 운동 가산에서 보조운동을 뺌(정희님 결정, 앱 kcalWeekTarget_와 같게, 앱 2027-01-01-b와 짝). 가산 공식·기준은 그대로
 // 이전: const CODE_VERSION_ = '2027-01-01a'; // [2027-01-01a] 앱에서 지운 식단·인바디·걸음을 점수·월 점검 계산에서 뺌(정희님 결정, 앱 2027-01-01-a와 짝): 시트 줄은 그대로 두고 계산할 때만 거름(readLive_). 이미 지워 둔 날짜는 첫 저장 때 한 번 다시 계산. 점수 공식·시트 구조 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-31a'; // [2026-12-31a] 버그 총점검(서버, 앱 2026-12-31-d와 짝): 늦게 온 옛 값이 새 값을 덮지 않음, 체중만 잰 날 알림, 인박스 반복 반영·알림, 밀린 점수 날짜, 특수문자 알림, 날짜 확인, 걸음 재전송 시각, 점수·다시 계산 쓰기 잠금, 백업 재시도. 점수 공식·시트 구조 변경 없음
@@ -510,6 +511,7 @@ function upsertSheet_(ss, def, incoming, matchField, keepCols, ignoreCols, skipO
  * [2026-10-18 추가] 운동 이름 바꾸기. 운동은 "날짜+이름 완전일치"로 매칭돼서 이름만 바꿔 다시 올리면 새 행이 생겨 중복이 됐다.
  * 업로드 레코드에 renameFrom("이전 이름")이 있으면, 같은 날짜에 그 이름 행이 있고 새 이름 행은 없을 때 이름 칸만 새 이름으로 바꾼다 —
  * 이어지는 upsertSheet_가 바뀐 행을 날짜+새 이름으로 찾아 나머지 값을 덮어쓴다. 행을 지우지는 않는다(새 이름 행이 이미 있으면 아무것도 안 함).
+ * [2027-01-01d] 실제로 바꿨고 같은 날 옛 이름 행이 더 없으면 옛 이름에 삭제 표시를 남긴다 — 안 남기면 앱에 남은 옛 기록이 다음 동기화 때 다시 올라와 두 줄이 됐다.
  */
 function applyWorkoutRenames_(ss, workouts){
   if(!Array.isArray(workouts)) return;
@@ -521,16 +523,56 @@ function applyWorkoutRenames_(ss, workouts){
   if(di < 0 || ni < 0) return;
   renames.forEach(w => {
     const values = sh.getDataRange().getValues();
-    let oldRow = null, newExists = false;
+    const oldName = String(w.renameFrom).trim();
+    let oldRow = null, newExists = false, oldCount = 0;
     for(let i = 1; i < values.length; i++){
       let d = values[i][di];
       if(d instanceof Date) d = Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
       if(d !== w.date) continue;
       if(values[i][ni] === w.name) newExists = true;
-      if(oldRow === null && values[i][ni] === String(w.renameFrom).trim()) oldRow = i + 1;
+      if(values[i][ni] === oldName){ oldCount++; if(oldRow === null) oldRow = i + 1; }
     }
-    if(oldRow !== null && !newExists){ sh.getRange(oldRow, ni + 1).setValue(w.name); invalidateSheetCache_(SHEETS.workouts.name); }
+    if(oldRow === null || newExists) return;
+    sh.getRange(oldRow, ni + 1).setValue(w.name);
+    invalidateSheetCache_(SHEETS.workouts.name);
+    if(oldCount > 1) return; // 옛 이름 행이 더 있으면 표시하지 않음(앱이 남은 행까지 숨기게 됨)
+    const del = hcDeletedWorkouts_(ss);
+    del.workouts = del.workouts || {};
+    del.workouts['k:' + w.date + '|' + oldName] = new Date().toISOString();
+    setMeta_(ss, 'deletedIds', JSON.stringify(del));
   });
+}
+
+// [2027-01-01d] 삭제 표시(Meta deletedIds)는 통째로 덮지 않고 합친다. 앱 tombBlocks_와 같은 규칙: 기록의 updatedAt이 표시 시각보다 늦으면 지운 것이 아니다.
+function tombMs_(v){ return Date.parse(toIsoStr_(v)) || 0; }
+const TOMB_MATCH_ = {inbody: null, meals: null, steps: null, waist: null, workouts: 'name', sideEffects: 'symptom'}; // null = 날짜가 키
+function tombKeys_(cat, r){
+  const f = TOMB_MATCH_[cat];
+  if(!f) return [String(r.date).slice(0, 10)];
+  return [r.id, 'k:' + r.date + '|' + String(r[f] == null ? '' : r[f]).trim()].filter(Boolean);
+}
+/** 저장돼 있던 표시 + 이번에 온 표시(키마다 늦은 시각) − 이번에 온 기록이 더 늦은 표시(다시 저장 = 삭제 철회). */
+function mergeDeletedIds_(stored, incoming, data){
+  let inc = incoming;
+  if(typeof inc === 'string'){ try{ inc = JSON.parse(inc); }catch(e){ inc = null; } }
+  const out = stored || {};
+  Object.keys(inc || {}).forEach(cat => {
+    const to = out[cat] = out[cat] || {};
+    Object.keys(inc[cat] || {}).forEach(k => { if(!to[k] || tombMs_(inc[cat][k]) > tombMs_(to[k])) to[k] = inc[cat][k]; });
+  });
+  Object.keys(TOMB_MATCH_).forEach(cat => {
+    const map = out[cat];
+    if(!map || !Array.isArray(data[cat])) return;
+    data[cat].forEach(r => {
+      if(r && r.date) tombKeys_(cat, r).forEach(k => { if(map[k] && tombMs_(r.updatedAt) > tombMs_(map[k])) delete map[k]; });
+    });
+  });
+  return out;
+}
+/** 앱이 보낸 운동 중 서버의 삭제 표시(이름 바꾸기·다른 기기의 삭제)보다 오래된 것은 저장하지 않는다 — 앱이 그 표시를 받기 전에 보낸 옛 기록. */
+function dropDeletedWorkouts_(ss, workouts){
+  const map = hcDeletedWorkouts_(ss).workouts || {};
+  return workouts.filter(r => !(r && r.date && tombKeys_('workouts', r).some(k => map[k] && !(tombMs_(r.updatedAt) > tombMs_(map[k])))));
 }
 
 
@@ -556,15 +598,15 @@ function applyWorkoutTombstones_(ss, newDeleted){
   const wanted = {};
   let n = 0;
   Object.keys(nd.workouts).forEach(k => {
-    if(k.indexOf('k:') !== 0 || oldW[k]) return;
+    if(k.indexOf('k:') !== 0 || (oldW[k] && !(tombMs_(nd.workouts[k]) > tombMs_(oldW[k])))) return;
     const body = k.slice(2), p = body.indexOf('|');
-    if(p > 0){ wanted[body.slice(0, p) + '|' + body.slice(p + 1).trim()] = true; n++; }
+    if(p > 0){ wanted[body.slice(0, p) + '|' + body.slice(p + 1).trim()] = tombMs_(nd.workouts[k]); n++; }
   });
   if(!n) return out;
   const sh = getOrCreateSheet_(ss, SHEETS.workouts.name, SHEETS.workouts.cols);
   const values = sh.getDataRange().getValues();
   if(values.length < 2) return out;
-  const header = values[0], di = header.indexOf('date'), ni = header.indexOf('name');
+  const header = values[0], di = header.indexOf('date'), ni = header.indexOf('name'), ui = header.indexOf('updatedAt');
   if(di < 0 || ni < 0) return out;
   const tz = Session.getScriptTimeZone();
   const hits = [];
@@ -572,7 +614,8 @@ function applyWorkoutTombstones_(ss, newDeleted){
     let d = values[i][di];
     d = (d instanceof Date) ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : String(d).slice(0, 10);
     const nm = String(values[i][ni] == null ? '' : values[i][ni]).trim();
-    if(wanted[d + '|' + nm]) hits.push({row: i + 1, date: d, name: nm, vals: values[i]});
+    const delMs = wanted[d + '|' + nm];
+    if(delMs !== undefined && !(ui >= 0 && delMs && tombMs_(values[i][ui]) > delMs)) hits.push({row: i + 1, date: d, name: nm, vals: values[i]});
   }
   if(!hits.length) return out;
   if(hits.length > 5){ Logger.log('운동 삭제 반영 중단: 지울 행이 ' + hits.length + '개(5개 초과) — 시트를 직접 확인하세요'); return out; }
@@ -2955,6 +2998,7 @@ function applyIncoming_(ss, data, opts){
     if(fpNow_[key]) propSet_('inFp:' + key, fpNow_[key]);
     return r;
   };
+  if(fromApp_ && Array.isArray(data.workouts)) data.workouts = dropDeletedWorkouts_(ss, data.workouts); // 2027-01-01d
   const wSame_ = same_('workouts', data.workouts);
   // [2026-09-18 추가, 1-B] 운동 시트 반영 "전"에 PR 여부를 먼저 판정해야 자기 자신과
   // 비교하는 오류가 없음 — checkAndNotifyExercisePRs_ 함수 설명 참고.
@@ -2999,8 +3043,8 @@ function applyIncoming_(ss, data, opts){
   // 지워도 다음 pull 때 시트에 남은 옛 행이 그대로 다시 내려가 되살아나는 구조적 결함이 있었음
   // (mergeByDate_ 계열이 "그 날짜에 서버 데이터가 있으면 통째로 서버 값 채택"하는 방식이라,
   // 삭제는 반영할 길이 없었음 — 클라이언트 쪽 index.html 주석 참고). 클라이언트가 pull 시점에
-  // 로컬·클라우드 deletedIds를 이미 병합(키별로 더 최신 삭제시각 채택)해서 보내므로, 서버는
-  // 그 결과를 그대로 신뢰해 Meta에 저장만 하면 됨(이 앱의 "풀 먼저 → 병합 → 푸시" 원칙과 동일).
+  // 로컬·클라우드 deletedIds를 병합(키별로 더 최신 삭제시각 채택)해서 보낸다. 2027-01-01d: 앱이 받은 뒤에 서버가 새로 남긴 표시(이름 바꾸기)가
+  // 사라지지 않도록 서버도 같은 규칙으로 합쳐 저장한다(mergeDeletedIds_).
   // 시트의 실제 행 자체는 지우지 않고(위험도가 높은 작업이라 이번 범위에서는 제외. 점수 계산은 2027-01-01a부터 readLive_로 거름), 클라이언트가
   // 이 목록을 기준으로 화면에서 걸러내는 방식 — 머니트레일도 동일한 방식으로 동작함.
   let deletedWorkoutDates_ = [], tomb_ = {meals: [], inbody: []};
@@ -3009,8 +3053,11 @@ function applyIncoming_(ss, data, opts){
     // 2026-12-31-d: 실패했으면 삭제 목록을 저장하지 않는다 — 저장하면 '이미 처리한 삭제'로 보여 시트 줄이 영영 남고 점수에 세어졌다(앱이 다음 저장 때 다시 보냄).
     let delOk_ = true;
     try{ deletedWorkoutDates_ = applyWorkoutTombstones_(ss, data.deletedIds); }catch(delErr){ delOk_ = false; Logger.log('운동 삭제 반영 실패(동기화는 정상): ' + delErr); }
-    if(delOk_) tomb_ = tombScoreDates_(ss, data.deletedIds); // 2027-01-01a: 저장 전에 이전 목록과 비교
-    if(delOk_) setMeta_(ss, 'deletedIds', typeof data.deletedIds === 'string' ? data.deletedIds : JSON.stringify(data.deletedIds));
+    if(delOk_){
+      const merged_ = mergeDeletedIds_(hcDeletedWorkouts_(ss), data.deletedIds, data); // 2027-01-01d
+      tomb_ = tombScoreDates_(ss, merged_); // 2027-01-01a: 저장 전에 이전 목록과 비교
+      setMeta_(ss, 'deletedIds', JSON.stringify(merged_));
+    }
   }
   // [2026-09-19 기록, 20선 20번 — 보류, 코드 변경 없음] 알려진 한계: 이 삭제(tombstone) 시각은
   // Meta에만 저장되고, 삭제를 실행한 기기(A) 쪽에는 "다른 기기(B)가 다음 동기화 때 실제로 이
