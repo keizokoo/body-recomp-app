@@ -877,4 +877,35 @@ add('저장공간이 가득 차 저장 못 하면 ✓를 띄우지 않음', 0, s
   add('서버 1번 정리: 겹친 거리 줄·빠진 하루 점수(잠금 안에서, 두 번째부터는 안 함)', [[['distance|2027-01-05T00:00:00+09:00', 'w1'], ['2026-12-22'], false, 0], 1], [[r1[0].slice().sort(), ...r1.slice(1)], g.sheets.HC_Other.v.length - l]);
 }
 
+// ㉘ 운동 이름 바꾸기 뒤 중복 행(Code.gs 2027-01-01d). 실제 doPost·processInbox_ + 앱의 실제 병합 함수, 가짜 예시
+{
+  const OLD = '근력운동', NEW = '등,가슴 기구 운동', f = fakeServer(), d = f.day(2), T = m => new Date(Date.now() - m * 60000).toISOString();
+  const names = () => f.rows('Workouts').map(w => w.name);
+  const marks = () => JSON.parse(f.rows('Meta').find(r => r.key === 'deletedIds')?.value || '{}').workouts || {};
+  const old = { id: 'w1', date: d, name: OLD, part: '근력', durationMin: 60, updatedAt: T(60) };
+  f.post({ workouts: [old], deletedIds: { workouts: {} } });
+  f.put('r.json', { workouts: [{ date: d, name: NEW, renameFrom: OLD, part: '근력', durationMin: 60 }] }); f.run().processInbox_(f.ss);
+  const renamed = [names(), Object.keys(marks())];
+  // 이름 바꾸기 전에 받아 둔 앱이 옛 기록을 그대로 보냄(삭제 표시 없음)
+  f.post({ workouts: [old], deletedIds: { workouts: {} } });
+  const stale = [names(), Object.keys(marks())];
+  // 그다음 정상 동기화: 앱이 받아서 병합한 뒤 보냄
+  const got = JSON.parse(f.run().doGet({ parameter: {} }).text);
+  const app = await withApp('index.html', (page) => page.evaluate(([local, g]) => {
+    const del = JSON.parse(g.deletedIds).workouts;
+    const merged = mergeWorkoutsByDate_(local, g.workouts, del, 'name');
+    return { workouts: merged, deletedIds: { workouts: del } };
+  }, [[old], got]));
+  f.post(app);
+  add('이름 바꾸기: 옛 이름에 삭제 표시, 옛 기록을 가진 앱이 동기화해도 한 줄', [[[NEW], ['k:' + d + '|' + OLD]], [[NEW], ['k:' + d + '|' + OLD]], [NEW], [NEW]],
+    [renamed, stale, app.workouts.map(w => w.name), names()]);
+  // 삭제 → 다시 저장(표시 풀림) → 다시 삭제(줄 지워짐)
+  const k = 'k:' + d + '|' + NEW, rec = t => ({ id: 'w2', date: d, name: NEW, part: '근력', durationMin: 60, updatedAt: t });
+  f.post({ deletedIds: { workouts: { [k]: T(-1) } } }); const a = names(); // T(-n) = 지금부터 n분 뒤
+  f.post({ workouts: [rec(T(-2))], deletedIds: { workouts: {} } }); const b = [names(), k in marks()];
+  f.post({ deletedIds: { workouts: { [k]: T(30) } } }); const c = names(); // 다른 기기의 옛 표시: 다시 저장한 줄은 남음
+  f.post({ deletedIds: { workouts: { [k]: T(-3) } } });
+  add('삭제 표시: 다시 저장하면 풀리고, 옛 표시는 새 줄을 안 지우고, 새로 지우면 지워짐', [[], [[NEW], false], [NEW], []], [a, b, c, names()]);
+}
+
 report(results);
