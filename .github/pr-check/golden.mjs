@@ -805,4 +805,34 @@ add('초시계로 적은 초가 저장되고 ✓ 표시, 창은 내려간 뒤 �
 add('입력 창: 열 때만 움직이고 종류를 바꿀 땐 그대로, 닫자마자 다시 열어도 하나', [[1, 0], [[0, 1], 1, 0], 0], [s24.modal, s24.reopen, s24.left]);
 add('저장공간이 가득 차 저장 못 하면 ✓를 띄우지 않음', 0, s24.full);
 
+// ㉕ 앱에서 지운 식단·인바디·걸음은 서버 점수에서도 뺌(Code.gs 2027-01-01a, 정희님 결정). 시트 줄은 그대로.
+{
+  const f = fakeServer(), T = m => new Date(Date.now() - m * 60000).toISOString(), d = f.day(8), e = f.day(9);
+  const score = x => { const r = f.rows('DailyScore').find(r => r.date === x); return r ? r.score : null; };
+  const week = x => { const g = f.run(), r = f.rows('WeeklyScore').find(r => r.date === g.wsWeekStart_(x)); return r ? [r.recordDays, r.avgKcal] : null; };
+  const ib = (n, o) => ({ date: f.day(n), weight: 70, muscle: 32, fat: 14, fatPct: 20, bmr: 1580, updatedAt: T(100), ...o });
+  f.post({ inbody: [ib(20), ib(10, { fat: 34 })], meals: [d, e].map(x => ({ date: x, calories: 2000, protein: 150, creatine: 6, updatedAt: T(100) })), deletedIds: {} });
+  const s0 = score(d), w0 = week(d);
+  const live = k => f.run().readLive_(f.ss, k).length;
+  f.post({ deletedIds: { meals: { [d]: T(50) } } });
+  const del = [s0 !== null, score(d), score(e) !== null, w0[0] - (week(d) ? week(d)[0] : 0), f.rows('Meals').length, live('meals')];
+  f.post({ meals: [{ date: d, calories: 1800, protein: 150, updatedAt: T(10).replace(/Z$/, '+00:00') }], deletedIds: { meals: { [d]: T(50) } } });
+  const back = [score(d) !== null, week(d)[0] === w0[0], live('meals')];
+  add('서버: 앱에서 지운 식단은 하루·주간 점수에서 빠지고 시트 줄은 남음', [true, null, true, 1, 2, 1], del);
+  add('서버: 지운 날짜에 다시 저장한 식단은 다시 셈', [true, true, 2], back);
+  // 인바디: 지운 측정의 기초대사가 뒤 날짜 목표에서 빠짐
+  const target = () => { const x = f.rows('DailyScore').find(r => r.date === e).detail; return (typeof x === 'string' ? JSON.parse(x) : x).calTarget; };
+  const t0 = JSON.stringify(target()); f.post({ deletedIds: { inbody: { [f.day(10)]: T(5) } } }); const t1 = JSON.stringify(target());
+  const h = fakeServer(); h.post({ inbody: [ib(20)], meals: [{ date: e, calories: 2000, protein: 150, updatedAt: T(100) }] });
+  const clean = h.rows('DailyScore').find(r => r.date === e), cx = typeof clean.detail === 'string' ? JSON.parse(clean.detail) : clean.detail;
+  add('서버: 지운 인바디의 기초대사는 뒤 날짜 점수에서도 빠짐(없던 것과 같음)', [true, JSON.stringify(cx.calTarget), 2], [t0 !== t1, t1, f.rows('InBody').length]);
+  // 걸음, 예전에 이미 지워 둔 표시
+  f.post({ steps: [{ date: d, steps: 5000, updatedAt: T(100) }], deletedIds: { steps: { [d]: T(5) } } });
+  const k = fakeServer(); k.post({ inbody: [ib(20)], meals: [{ date: d, calories: 2000, protein: 150, updatedAt: T(100) }] });
+  k.run().setMeta_(k.ss, 'deletedIds', JSON.stringify({ meals: { [d]: T(50) } })); const had = k.rows('DailyScore').some(r => r.date === d);
+  const slow = k.run(); slow.overBudget_ = () => true; slow.applyIncoming_(k.ss, { deletedIds: { meals: { [d]: T(50) } } }, { fromApp: true });
+  k.post({ deletedIds: { meals: { [d]: T(50) } } });
+  add('서버: 지운 걸음은 월 계산에서 빠짐 / 예전에 지워 둔 날짜도 (시간 초과로 밀려도) 한 번 다시 계산', [1, 0, true, false], [f.rows('Steps').length, live('steps'), had, k.rows('DailyScore').some(r => r.date === d)]);
+}
+
 report(results);
