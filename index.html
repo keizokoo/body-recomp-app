@@ -8,6 +8,20 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#F2F2F7">
+<meta name="color-scheme" content="light dark">
+<script>
+/* 2027-01-01-d: 첫 화면을 그리기 전에 테마를 정해 깜빡임을 막음. 고른 값(brc_theme_v1)이 없으면 기기 설정을 따름(규칙은 아래 effectiveTheme_과 같음) */
+(function(){
+  try{
+    var d = document.documentElement, t = '', p = '';
+    try{ t = localStorage.getItem('brc_theme_v1'); p = localStorage.getItem('body_recomp_palette_v1') || ''; }catch(e){}
+    if(t!=='light' && t!=='dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    d.setAttribute('data-theme', t);
+    if(p) d.setAttribute('data-palette', p);
+    else if(t==='dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#000000');
+  }catch(e){}
+})();
+</script>
 <style>
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css');
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
@@ -48,9 +62,11 @@
 /* 2026-08-13 추가: 다크모드. 라이트 테마와 같은 변수명을 그대로 재정의하는 방식이라
    기존 컴포넌트 CSS(전부 var(--xxx)로 작성됨)를 하나도 안 건드리고 테마 전환이 가능함.
    html[data-theme="dark"] 속성으로 켜지며, 설정 탭 토글이 이 속성을 갈아끼운다. */
+html{color-scheme:light;}
+html[data-theme="dark"]{color-scheme:dark;}
 html[data-theme="dark"]{
   --bg:#14151F; --panel:#1B1C29; --panel-alt:#20212F; --border:#2C2D3D; --border-soft:#23242F;
-  --text:#EDEEF7; --text-dim:#9C9FBD; --text-faint:#6A6C87;
+  --text:#EDEEF7; --text-dim:#9C9FBD; --text-faint:#8F91AC;
   --c-grid:#2A2B3B; --c-track:#2A2B3B;
   --c-good:#2FE0BC; --c-good-soft:rgba(47,224,188,0.16);
   --c-warn:#FF7A87; --c-warn-soft:rgba(255,122,135,0.16);
@@ -76,7 +92,7 @@ html[data-palette="ocean"] .blob-1{background:#2F7BEA;} html[data-palette="ocean
 html[data-palette="forest"] .blob-1{background:#1E9E6A;} html[data-palette="forest"] .blob-2{background:#8CCB3B;}
 html[data-palette="sunset"] .blob-1{background:#F2683C;} html[data-palette="sunset"] .blob-2{background:#FFB648;}
 html[data-palette^="mono"]{--bg:#F4F4F5; --panel:#FFFFFF; --panel-alt:#F4F4F5; --border:#E4E4E7; --border-soft:#EDEDEF; --text:#0A0A0A; --text-dim:#52525B; --text-faint:#A1A1AA; --c-grid:#E4E4E7; --c-track:#EDEDEF; --shadow-md:0 8px 24px rgba(0,0,0,0.06);}
-html[data-palette^="mono"][data-theme="dark"]{--bg:#000000; --panel:#0D0D0D; --panel-alt:#171717; --border:#2A2A2A; --border-soft:#1F1F1F; --text:#FAFAFA; --text-dim:#A1A1AA; --text-faint:#71717A; --c-grid:#2A2A2A; --c-track:#2A2A2A; --shadow-md:0 8px 24px rgba(0,0,0,0.5);}
+html[data-palette^="mono"][data-theme="dark"]{--bg:#000000; --panel:#0D0D0D; --panel-alt:#171717; --border:#2A2A2A; --border-soft:#1F1F1F; --text:#FAFAFA; --text-dim:#A1A1AA; --text-faint:#8A8A93; --c-grid:#2A2A2A; --c-track:#2A2A2A; --shadow-md:0 8px 24px rgba(0,0,0,0.5);}
 html[data-palette^="mono"] .blob{display:none;}
 html[data-palette="mono"]{--grad-1:linear-gradient(120deg,#18181B,#52525B); --c-gauge-from:#18181B; --c-gauge-to:#71717A; --c-ring-from:#18181B; --c-accent:#18181B; --gauge-value-color:#18181B; --eyebrow-bg:rgba(24,24,27,0.07); --eyebrow-text:#18181B; --accent-strong-text:#18181B; --shadow-glow:0 12px 32px rgba(0,0,0,0.14);}
 html[data-palette="mono"][data-theme="dark"]{--grad-1:linear-gradient(120deg,#FAFAFA,#A1A1AA); --c-gauge-from:#FAFAFA; --c-gauge-to:#A1A1AA; --c-ring-from:#FAFAFA; --c-accent:#FAFAFA; --gauge-value-color:#FAFAFA; --eyebrow-bg:rgba(250,250,250,0.1); --eyebrow-text:#FAFAFA; --accent-strong-text:#FAFAFA; --shadow-glow:0 12px 32px rgba(255,255,255,0.1); --btn-primary-fg:#0A0A0A; --brand-mark-fg:#0A0A0A;}
@@ -552,7 +568,7 @@ table.data-table td.wrap-ok, table.data-table td .ex-reason{white-space:normal;}
 /* 2026-12-27-a 쉬운 화면 개편(정희님 확정 시안): 아래 메뉴 4개(폭 600px부터 왼쪽), 머니트레일과 같은 색·모양, 폴드8 두 화면 */
 html:not([data-palette]){--bg:#F2F2F7; --panel:#FFFFFF; --panel-alt:#F7F7FA; --border:rgba(60,60,67,.14); --border-soft:rgba(60,60,67,.09); --text:#1C1C1E; --text-dim:#636366; --text-faint:#8E8E93; --c-grid:#E9E9EE; --c-track:#E5E5EA;
   --grad-1:linear-gradient(120deg,#007AFF,#007AFF); --c-gauge-from:#007AFF; --c-gauge-to:#007AFF; --c-ring-from:#007AFF; --c-accent:#007AFF; --gauge-value-color:#007AFF; --eyebrow-bg:rgba(0,122,255,.1); --eyebrow-text:#0062CC; --accent-strong-text:#0062CC; --shadow-glow:none;}
-html:not([data-palette])[data-theme="dark"]{--bg:#000000; --panel:#1C1C1E; --panel-alt:#2C2C2E; --border:rgba(84,84,88,.6); --border-soft:rgba(84,84,88,.35); --text:#FFFFFF; --text-dim:#AEAEB2; --text-faint:#8E8E93; --c-grid:#2C2C2E; --c-track:#2C2C2E;
+html:not([data-palette])[data-theme="dark"]{--bg:#000000; --panel:#1C1C1E; --panel-alt:#2C2C2E; --border:rgba(84,84,88,.6); --border-soft:rgba(84,84,88,.35); --text:#FFFFFF; --text-dim:#AEAEB2; --text-faint:#98989E; --c-grid:#2C2C2E; --c-track:#2C2C2E;
   --grad-1:linear-gradient(120deg,#0A84FF,#0A84FF); --c-gauge-from:#0A84FF; --c-gauge-to:#0A84FF; --c-ring-from:#0A84FF; --c-accent:#0A84FF; --gauge-value-color:#0A84FF; --eyebrow-bg:rgba(10,132,255,.2); --eyebrow-text:#6CB6FF; --accent-strong-text:#6CB6FF;}
 html:not([data-palette]) .blob{display:none;}
 .card{box-shadow:none;}
@@ -711,7 +727,7 @@ const START_FAT_PCT = 26.4;
 const MUSCLE_BASELINE = 33.2;
 // 2026-07-25 추가: GitHub 업로드가 실제로 반영됐는지 코드 검색 없이 설정탭에서 바로 확인하기 위한
 // 빌드 버전 표시. 코드를 수정할 때마다 이 값을 갱신할 것(날짜-순번 형식 권장, 예: 2026-07-25-b).
-const APP_BUILD_VERSION = '2027-01-01-c (근력 공백 안내가 종목 없는 근력 기록도 셈. 짝: Code.gs 2027-01-01c)';
+const APP_BUILD_VERSION = '2027-01-01-d (화면 밝기에 "기기 설정" 추가. 짝: Code.gs 2027-01-01c)';
 
 const MOUNJARO_DOSES = [
   {cycle:1, date:'2026-06-04', dose:'2.5mg'},
@@ -1956,6 +1972,9 @@ function ensureTreadmillSteps(arr){
   return {arr, changed};
 }
 
+/* 2027-01-01-d: 테마 — 직접 고른 값만 저장. 없거나 이상한 값이면 기기 설정 */
+function loadThemePref_(){ try{ const t = localStorage.getItem(LS_KEYS.theme); return (t==='light' || t==='dark') ? t : ''; }catch(e){ return ''; } }
+function effectiveTheme_(pref){ return pref || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
 let state = {
   inbody: loadArr(LS_KEYS.inbody, SEED_INBODY),
   workouts: loadArr(LS_KEYS.workout, SEED_WORKOUT),
@@ -1993,7 +2012,8 @@ let state = {
   showTable: false,
   showMounjaro: localStorage.getItem('brc_show_mounjaro_v1') === '1',
   expandedTables: {},
-  theme: localStorage.getItem(LS_KEYS.theme) || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+  themePref: loadThemePref_(), // 'light' | 'dark' | '' (기기 설정)
+  theme: effectiveTheme_(loadThemePref_()), // 지금 화면에 적용 중인 값
 };
 {
   const fixed = ensureWorkoutIds(state.workouts);
@@ -2035,10 +2055,21 @@ function applyGoalOverrides_(){
 applyGoalOverrides_();
 function applyTheme(){ document.documentElement.setAttribute('data-theme', state.theme); if(typeof updateThemeColorMeta_==='function') updateThemeColorMeta_(); }
 function setTheme(t){
-  state.theme = t;
-  try{ localStorage.setItem(LS_KEYS.theme, t); }catch(e){}
+  state.themePref = (t==='light' || t==='dark') ? t : '';
+  state.theme = effectiveTheme_(state.themePref);
+  try{
+    if(state.themePref) localStorage.setItem(LS_KEYS.theme, state.themePref);
+    else localStorage.removeItem(LS_KEYS.theme);
+  }catch(e){}
   applyTheme();
   render();
+}
+/* 2027-01-01-d: 고른 값이 없으면 기기 테마가 바뀌는 즉시 따라감(색만 바뀌므로 다시 그리지 않음 — 입력 중인 값 유지) */
+{
+  const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  const onChange = ()=>{ if(state.themePref) return; state.theme = effectiveTheme_(''); applyTheme(); };
+  if(mq && mq.addEventListener) mq.addEventListener('change', onChange);
+  else if(mq && mq.addListener) mq.addListener(onChange);
 }
 /* 2026-10-30-f 앱 색상 7종 — 머니트레일과 같은 구성. 값이 ''이면 기본(바이올렛 민트). */
 const PALETTE_KEY = 'body_recomp_palette_v1';
@@ -2076,6 +2107,7 @@ function paletteGridHtml_(){
 }
 /* 2026-10-30-f 맨 아래 버전 정보 — 새 빌드마다 APP_CHANGELOG 맨 앞에 한 줄 추가(최근 3건만 표시) */
 const APP_CHANGELOG = [
+  ['2027-01-01-d','화면 밝기를 "밝게·어둡게·기기 설정" 3개로. 고르지 않았으면 휴대폰 다크모드를 바로 따라가요. 첫 화면 깜빡임을 없애고 다크모드의 흐린 글씨를 진하게 했어요.'],
   ['2027-01-01-c','"저항운동이 N일째 없어요" 안내와 텔레그램 알림이 종목 없이 "근력운동"으로만 적힌 날도 근력으로 세요. 워치 비교표는 거리가 가까운 운동끼리 먼저 짝짓고, 겹쳐 쌓이던 하루 거리 기록은 날짜당 한 줄만 남겨요. 점수 기준은 그대로예요.'],
   ['2027-01-01-b','주간 칼로리 목표를 올려 주는 운동 칼로리에서 서버도 앱처럼 보조운동을 빼요. 앱 화면 계산은 그대로예요.'],
   ['2027-01-01-a','앱에서 지운 식단·인바디·걸음을 하루·주간 점수와 월 점검 계산에서도 빼요. 시트 줄은 그대로 남고, 같은 날짜에 다시 저장하면 다시 세요. 전에 지워 둔 날짜는 지난 점수가 조금 바뀔 수 있어요. 점수 기준은 그대로예요.'],
@@ -6632,7 +6664,7 @@ function renderSettings(){
     ${uxGroup_('setScreen', '화면', '밝기 · 색 · 글자 크기', `
     <section class="card">
       <div class="section-label good">${secNum('05a0')}화면 밝기</div>
-      <div class="ux-seg">${[['light','밝게'],['dark','어둡게']].map(([k,t])=>`<button type="button" aria-pressed="${state.theme===k}" onclick="setTheme('${k}')">${t}</button>`).join('')}</div>
+      <div class="ux-seg">${[['light','밝게'],['dark','어둡게'],['','기기 설정']].map(([k,t])=>`<button type="button" aria-pressed="${state.themePref===k}" onclick="setTheme('${k}')">${t}</button>`).join('')}</div>
     </section>
     <section class="card">
       <div class="section-label good">${secNum('05a')}탭 표시 설정</div>
