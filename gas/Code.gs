@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2026-12-31a'; // [2026-12-31a] 버그 총점검(서버, 앱 2026-12-31-d와 짝): 늦게 온 옛 값이 새 값을 덮지 않음, 체중만 잰 날 알림, 인박스 반복 반영·알림, 밀린 점수 날짜, 특수문자 알림, 날짜 확인, 걸음 재전송 시각, 점수·다시 계산 쓰기 잠금, 백업 재시도. 점수 공식·시트 구조 변경 없음
+const CODE_VERSION_ = '2027-01-01a'; // [2027-01-01a] 앱에서 지운 식단·인바디·걸음을 점수·월 점검 계산에서 뺌(정희님 결정, 앱 2027-01-01-a와 짝): 시트 줄은 그대로 두고 계산할 때만 거름(readLive_). 이미 지워 둔 날짜는 첫 저장 때 한 번 다시 계산. 점수 공식·시트 구조 변경 없음
+// 이전: const CODE_VERSION_ = '2026-12-31a'; // [2026-12-31a] 버그 총점검(서버, 앱 2026-12-31-d와 짝): 늦게 온 옛 값이 새 값을 덮지 않음, 체중만 잰 날 알림, 인박스 반복 반영·알림, 밀린 점수 날짜, 특수문자 알림, 날짜 확인, 걸음 재전송 시각, 점수·다시 계산 쓰기 잠금, 백업 재시도. 점수 공식·시트 구조 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-30a'; // [2026-12-30a] 주간 유산소 점수: 12/28 시작 주부터 인정 시간 합 150분 만점(앱 2026-12-30-a와 짝), WeeklyScore에 cardioMin 열
 // 이전: const CODE_VERSION_ = '2026-12-28a'; // [2026-12-28a] 워치 걷기 일시정지: 폰 1분 걸음 기록으로 걸은 시간을 추정해 판정·시간·칼로리에 씀, 3km 이상인데 속도 미달이면 '판정 보류' 텔레그램 1번(앱 2026-12-28-a와 짝)
 // 이전: const CODE_VERSION_ = '2026-12-27c'; // [2026-12-27c] 분석 글 속 수치로 보내던 '인바디 수치 확인 필요' 알림 삭제(앱 2026-12-27-m과 짝)
@@ -306,6 +307,40 @@ function readSheet_(ss, def){
   const rows = rowsToObjects_(values[0], values.slice(1));
   SHEET_OBJ_CACHE_[def.name] = rows;
   return rows.slice();
+}
+// [2027-01-01a] 앱에서 지운 식단·인바디·걸음(Meta deletedIds, 키 = 날짜, 값 = 지운 시각)은 시트 줄을 남겨 두고 점수·합계 계산에서만 뺀다.
+// 앱 tombBlocks_와 같은 규칙: 기록의 updatedAt이 지운 시각보다 늦으면(다시 저장·채팅으로 다시 올림) 지운 것이 아니다. 앱 전달(doGet)·병합·저장에는 쓰지 않는다.
+function rowDeleted_(map, r){
+  const del = map && r && map[String(r.date).slice(0, 10)];
+  if(!del) return false;
+  const ms = v => Date.parse(toIsoStr_(v)) || 0;
+  return !(ms(r.updatedAt) > ms(del));
+}
+function readLive_(ss, key){
+  const map = hcDeletedWorkouts_(ss)[key];
+  return readSheet_(ss, SHEETS[key]).filter(r => !rowDeleted_(map, r));
+}
+/** 식단·인바디 삭제 표시가 새로 생기거나 걷힌 날짜(점수를 다시 계산할 날). 처음 한 번은 이미 있던 표시 전부. Meta에 새 목록을 저장하기 전에 부른다. */
+function tombScoreDates_(ss, newDeleted){
+  let nd = newDeleted; if(typeof nd === 'string'){ try{ nd = JSON.parse(nd); }catch(e){ nd = null; } }
+  const old = propGet_('tombScoreInit') ? hcDeletedWorkouts_(ss) : {}, out = {meals: [], inbody: []};
+  if(!nd) return out;
+  Object.keys(out).forEach(k => {
+    const a = old[k] || {}, b = nd[k] || {};
+    out[k] = [...new Set(Object.keys(a).concat(Object.keys(b)))].filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && a[d] !== b[d]).map(d => ({date: d}));
+  });
+  return out;
+}
+/** 식단을 지워 점수를 낼 수 없게 된 날짜의 점수 줄(계산 결과라 언제든 다시 만들어짐)을 뺀다 */
+function dropScoreRows_(ss, def, dates){
+  if(!dates.length) return;
+  const sh = getOrCreateSheet_(ss, def.name, def.cols), values = sh.getDataRange().getValues(), tz = Session.getScriptTimeZone();
+  const di = values[0].indexOf('date'); if(di < 0) return;
+  for(let i = values.length - 1; i >= 1; i--){
+    const v = values[i][di], d = (v instanceof Date) ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v).slice(0, 10);
+    if(dates.indexOf(d) >= 0) sh.deleteRow(i + 1);
+  }
+  invalidateSheetCache_(def.name);
 }
 /** 헤더 + 데이터 행 → 객체 배열(readSheet_와 같은 규칙: 첫 칸이 비면 건너뜀, JSON 문자열 복원, Date는 yyyy-MM-dd) */
 // [2026-11-22-d 수정] "date" 칼럼만 Date→문자열 정규화를 하고 있었는데, WeeklyScore의 "weekEnd"도 같은 증상이 있었다.
@@ -1357,7 +1392,7 @@ function normalizeIncomingMeals_(ss, meals){
     if(!m) return m;
     const out = Object.assign({}, m);
     if(out.estimated === undefined || out.errorPct === undefined){
-      if(existing === null) existing = readSheet_(ss, SHEETS.meals);
+      if(existing === null) existing = readLive_(ss, 'meals');
       const prevE = existing.filter(r => r.date === out.date && (r.estimated !== null || r.errorPct !== null))[0];
       if(prevE){
         if(out.estimated === undefined && prevE.estimated !== null) out.estimated = prevE.estimated;
@@ -1368,7 +1403,7 @@ function normalizeIncomingMeals_(ss, meals){
       const g = creatineGramsFromNote_(out.note);
       if(g > 0) out.creatine = g;
       else if(out.creatine === undefined){
-        if(existing === null) existing = readSheet_(ss, SHEETS.meals);
+        if(existing === null) existing = readLive_(ss, 'meals');
         const prev = existing.filter(r => r.date === out.date && Number(r.creatine) > 0)[0];
         if(prev) out.creatine = Number(prev.creatine);
       }
@@ -1938,12 +1973,15 @@ function saveWeeklyScore_(ss, r){
 function refreshWeeklyScoresForDates_(ss, dates, allWorkouts, allMeals, today){
   const weeks = [];
   dates.forEach(d => { const ws = wsWeekStart_(d); if(ws >= WEEKLY_SCORE_START_ && weeks.indexOf(ws) === -1) weeks.push(ws); });
-  saveWeeklyScores_(ss, weeks.sort().map(ws => weeklyScoreRecord_(computeWeeklyScore_(ws, allWorkouts, allMeals, today))));
+  const recs = weeks.sort().map(ws => weeklyScoreRecord_(computeWeeklyScore_(ws, allWorkouts, allMeals, today)));
+  saveWeeklyScores_(ss, recs);
+  const gone = hcDeletedWorkouts_(ss).meals || {}; // 2027-01-01a: 그 주 식단을 모두 지웠으면 옛 점수 줄도 뺌
+  dropScoreRows_(ss, SHEETS.weeklyScore, weeks.filter((ws, i) => !recs[i] && Object.keys(gone).some(d => wsWeekStart_(d) === ws)));
 }
 /** 시작 주~이번 주 전부 다시 계산(편집기 실행·앱 "점수 다시 계산"·자동 보정이 같이 쓴다) */
 function recomputeWeeklyScores_(ss){
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const allWorkouts = readSheet_(ss, SHEETS.workouts), allMeals = readSheet_(ss, SHEETS.meals);
+  const allWorkouts = readSheet_(ss, SHEETS.workouts), allMeals = readLive_(ss, 'meals');
   const dates = []; let d = WEEKLY_SCORE_START_;
   while(d <= today){ dates.push(d); d = dsDateMinus_(d, -7); }
   refreshWeeklyScoresForDates_(ss, dates, allWorkouts, allMeals, today);
@@ -2034,13 +2072,16 @@ function refreshDailyScoresForDates_(ss, dates){
   dates.forEach(d => { if(d && d >= DAILY_SCORE_START_DATE_ && d <= today && targets.indexOf(d) === -1) targets.push(d); });
   if(!targets.length) return;
   applyGoalsOverride_(ss);
-  const allInbody = readSheet_(ss, SHEETS.inbody);
+  const allInbody = readLive_(ss, 'inbody');
   const allWorkouts = readSheet_(ss, SHEETS.workouts);
-  const allMeals = readSheet_(ss, SHEETS.meals);
-  saveDailyScores_(ss, targets.sort().map(d => {
+  const allMeals = readLive_(ss, 'meals');
+  const recs = targets.sort().map(d => {
     const r = computeDailyScoreForDate_(d, allInbody, allWorkouts, allMeals);
     return dailyScoreRecord_(r, d < today ? '확정' : '잠정');
-  }));
+  });
+  saveDailyScores_(ss, recs);
+  const gone = hcDeletedWorkouts_(ss).meals || {}; // 2027-01-01a: 식단을 지운 날은 옛 점수 줄도 뺌
+  dropScoreRows_(ss, SHEETS.dailyScore, targets.filter((d, i) => !recs[i] && gone[d] && !allMeals.some(m => m.date === d)));
   // [2026-11-07] 같은 날짜들이 속한 주의 주간 점수도 함께 갱신(실패해도 하루 점수·동기화는 그대로)
   try{ refreshWeeklyScoresForDates_(ss, targets, allWorkouts, allMeals, today); }
   catch(wErr){ Logger.log('주간 점수 갱신 실패(동기화는 정상): ' + wErr); }
@@ -2347,11 +2388,11 @@ function sendEveningDigest(){
   // [2026-09-19 추가, 개선안 20선 2번] 텔레그램 메시지 작성 전 항상 최신 goals를 반영.
   applyGoalsOverride_(ss);
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const inbody = readSheet_(ss, SHEETS.inbody).filter(r => r.date === today);
+  const inbody = readLive_(ss, 'inbody').filter(r => r.date === today);
   const workouts = readSheet_(ss, SHEETS.workouts).filter(r => r.date === today);
-  const allInbody = readSheet_(ss, SHEETS.inbody);
+  const allInbody = readLive_(ss, 'inbody');
   const allWorkouts = readSheet_(ss, SHEETS.workouts);
-  const allMeals_ = readSheet_(ss, SHEETS.meals); // 2026-11-20: 한 번만 읽어 오늘자 필터·주간점수 계산에 같이 씀
+  const allMeals_ = readLive_(ss, 'meals'); // 2026-11-20: 한 번만 읽어 오늘자 필터·주간점수 계산에 같이 씀
   const meals = allMeals_.filter(r => r.date === today);
 
   // [2026-11-20] 주간 점수는 식단 섹션(이번 주 평균 표시)과 맨 아래 점수 블록이 같은 값을 쓰도록 먼저 한 번만 계산
@@ -2957,14 +2998,15 @@ function applyIncoming_(ss, data, opts){
   // 삭제는 반영할 길이 없었음 — 클라이언트 쪽 index.html 주석 참고). 클라이언트가 pull 시점에
   // 로컬·클라우드 deletedIds를 이미 병합(키별로 더 최신 삭제시각 채택)해서 보내므로, 서버는
   // 그 결과를 그대로 신뢰해 Meta에 저장만 하면 됨(이 앱의 "풀 먼저 → 병합 → 푸시" 원칙과 동일).
-  // 시트의 실제 행 자체는 지우지 않고(위험도가 높은 작업이라 이번 범위에서는 제외), 클라이언트가
+  // 시트의 실제 행 자체는 지우지 않고(위험도가 높은 작업이라 이번 범위에서는 제외. 점수 계산은 2027-01-01a부터 readLive_로 거름), 클라이언트가
   // 이 목록을 기준으로 화면에서 걸러내는 방식 — 머니트레일도 동일한 방식으로 동작함.
-  let deletedWorkoutDates_ = [];
+  let deletedWorkoutDates_ = [], tomb_ = {meals: [], inbody: []};
   if(data.deletedIds){
     // [2026-11-07d] 저장하기 전에(이전 목록과 비교해야 하므로) 새로 삭제된 운동 행을 시트에서 지운다. 실패해도 동기화는 계속한다.
     // 2026-12-31-d: 실패했으면 삭제 목록을 저장하지 않는다 — 저장하면 '이미 처리한 삭제'로 보여 시트 줄이 영영 남고 점수에 세어졌다(앱이 다음 저장 때 다시 보냄).
     let delOk_ = true;
     try{ deletedWorkoutDates_ = applyWorkoutTombstones_(ss, data.deletedIds); }catch(delErr){ delOk_ = false; Logger.log('운동 삭제 반영 실패(동기화는 정상): ' + delErr); }
+    if(delOk_) tomb_ = tombScoreDates_(ss, data.deletedIds); // 2027-01-01a: 저장 전에 이전 목록과 비교
     if(delOk_) setMeta_(ss, 'deletedIds', typeof data.deletedIds === 'string' ? data.deletedIds : JSON.stringify(data.deletedIds));
   }
   // [2026-09-19 기록, 20선 20번 — 보류, 코드 변경 없음] 알려진 한계: 이 삭제(tombstone) 시각은
@@ -2993,7 +3035,8 @@ function applyIncoming_(ss, data, opts){
   // 데이터 반영을 막으면 안 되므로 예외는 삼키고 로그만 남긴다(다음 데이터 수신 때 다시 계산됨).
   let scoresSkipped_ = false;
   // 2026-12-31-d: 시간 초과·오류로 다시 계산하지 못한 날짜는 속성 scorePending에 남겨 다음 저장 때 같이 계산한다(예전엔 그 날짜가 다시 바뀔 때까지 옛 점수였음).
-  const todo_ = scorePendMerge_({meals: chMeals_, inbody: chInbody_, workouts: (chWorkouts_ || []).concat(deletedWorkoutDates_.map(d => ({date: d})))});
+  const todo_ = scorePendMerge_({meals: (chMeals_ || []).concat(tomb_.meals), inbody: (chInbody_ || []).concat(tomb_.inbody), workouts: (chWorkouts_ || []).concat(deletedWorkoutDates_.map(d => ({date: d})), tomb_.inbody)}); // tomb_.inbody를 운동에도: 기초대사가 뒤 6일 점수에 이어지므로
+  if(data.deletedIds && !propGet_('tombScoreInit')){ scorePendSave_(todo_); propSet_('tombScoreInit', '1'); }
   try{
     // [2026-11-09c] 앱은 최근 14일을 매번 보내므로, 예전엔 매 동기화마다 14일+6일치 점수를 전부 다시 계산했다. 이제 실제로 바뀐 기록의 날짜 + 오늘(주간 점수가 날짜 경과에 따라 변하므로)만 계산한다.
     const todayKey_ = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -3402,7 +3445,7 @@ function hubIb_(r){
 function handleHubSummary_(ss){
   const tz = Session.getScriptTimeZone();
   const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
-  const ib = validInbody_(readSheet_(ss, SHEETS.inbody)).filter(r => r.weight != null)
+  const ib = validInbody_(readLive_(ss, 'inbody')).filter(r => r.weight != null)
     .sort((a,b) => String(a.date).localeCompare(String(b.date)));
   const last = ib.length ? ib[ib.length-1] : null;
   const withFat = ib.filter(r => r.fatPct != null).slice(-7);
@@ -3415,7 +3458,7 @@ function handleHubSummary_(ss){
     ma7Count[k] = vals.length;
     ma7Obj[k] = vals.length ? Math.round(vals.reduce((s,x) => s + x, 0) / vals.length * 100) / 100 : null;
   });
-  const meals = readSheet_(ss, SHEETS.meals).filter(m => m.date === today && Number(m.calories) > 0);
+  const meals = readLive_(ss, 'meals').filter(m => m.date === today && Number(m.calories) > 0);
   const sum = k => meals.reduce((s,m) => s + (Number(m[k]) || 0), 0);
   const sc = readSheet_(ss, SHEETS.dailyScore).filter(r => r.date === today)[0] || null;
   const out = {
@@ -4873,7 +4916,7 @@ function insWhatWorked_(inbody, meals, workouts, steps, nights, asof){
 }
 /** 계산해서 Meta에 저장(월 점검 자동·설정 버튼). 실제 소비 칼로리는 달마다 최근 12번을 hist로 남긴다. */
 function insRun_(ss, asof){
-  const inbody = readSheet_(ss, SHEETS.inbody), meals = readSheet_(ss, SHEETS.meals), workouts = readSheet_(ss, SHEETS.workouts), steps = readSheet_(ss, SHEETS.steps);
+  const inbody = readLive_(ss, 'inbody'), meals = readLive_(ss, 'meals'), workouts = readSheet_(ss, SHEETS.workouts), steps = readLive_(ss, 'steps');
   let nights = [];
   try{ nights = insSleepNights_(insSleepRows_(ss)); }catch(e){ Logger.log('수면 읽기 실패: ' + e); }
   const en = insEnergy_(inbody, meals, steps, asof);
