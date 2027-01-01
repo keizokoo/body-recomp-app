@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2027-01-01b'; // [2027-01-01b] 주간 칼로리 목표의 운동 가산에서 보조운동을 뺌(정희님 결정, 앱 kcalWeekTarget_와 같게, 앱 2027-01-01-b와 짝). 가산 공식·기준은 그대로
+const CODE_VERSION_ = '2027-01-01c'; // [2027-01-01c] 실제 기록 대조에서 나온 4건(정희님 결정, 앱 2027-01-01-c와 짝): 근력 공백 알림이 종목 없는 근력 기록도 셈, 워치 비교표는 거리 0.15km 이내를 먼저 짝지음, HC_Other 하루 거리는 날짜당 한 줄(겹친 줄 정리 1번), 빠진 하루 점수 5일 다시 계산 1번. 점수 공식·시트 구조 변경 없음
+// 이전: const CODE_VERSION_ = '2027-01-01b'; // [2027-01-01b] 주간 칼로리 목표의 운동 가산에서 보조운동을 뺌(정희님 결정, 앱 kcalWeekTarget_와 같게, 앱 2027-01-01-b와 짝). 가산 공식·기준은 그대로
 // 이전: const CODE_VERSION_ = '2027-01-01a'; // [2027-01-01a] 앱에서 지운 식단·인바디·걸음을 점수·월 점검 계산에서 뺌(정희님 결정, 앱 2027-01-01-a와 짝): 시트 줄은 그대로 두고 계산할 때만 거름(readLive_). 이미 지워 둔 날짜는 첫 저장 때 한 번 다시 계산. 점수 공식·시트 구조 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-31a'; // [2026-12-31a] 버그 총점검(서버, 앱 2026-12-31-d와 짝): 늦게 온 옛 값이 새 값을 덮지 않음, 체중만 잰 날 알림, 인박스 반복 반영·알림, 밀린 점수 날짜, 특수문자 알림, 날짜 확인, 걸음 재전송 시각, 점수·다시 계산 쓰기 잠금, 백업 재시도. 점수 공식·시트 구조 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-30a'; // [2026-12-30a] 주간 유산소 점수: 12/28 시작 주부터 인정 시간 합 150분 만점(앱 2026-12-30-a와 짝), WeeklyScore에 cardioMin 열
@@ -2865,8 +2866,9 @@ function checkDailyReminders(){
   //    inferPartsForEntry(w).length>0과 결과가 다를 수 있어(종목명 텍스트 매칭 케이스 등) 앱
   //    화면의 "공백 N일째" 배너와 텔레그램 알림이 서로 다른 날짜를 가리킬 가능성이 있었음.
   //    아래 inferPartsForEntry_는 그 클라이언트 함수를 그대로 이식한 것 — 두 판정을 완전히 통일.
+  //    2027-01-01c: 근력 횟수에 세는 기록(wsIsStrength_, 종목 없는 '근력운동' 포함)도 셈 — 앱 isResistanceEntry_와 같은 규칙.
   const resistanceDates = allWorkouts
-    .filter(w => inferPartsForEntry_(w).length>0)
+    .filter(w => wsIsStrength_(w) || inferPartsForEntry_(w).length>0)
     .map(w=>w.date).sort();
   if(resistanceDates.length){
     const lastR = resistanceDates[resistanceDates.length-1];
@@ -3859,10 +3861,26 @@ function testTelegram(){
  * [2026-09-18 수정] 이 트리거 등록도 이제 사람이 손으로 할 필요 없음 — ensureTriggersInstalled_()가
  * doGet() 호출 시 자동으로 등록해준다(파일 상단 "텔레그램 연동 설정" 6번 참고).
  */
+/** [2027-01-01c] 한 번만: 겹친 하루 거리 줄 정리, 식단을 고친 뒤 다시 계산되지 않았던 하루 점수 5일, 워치 비교표 다시 만들기. 실패하면 다음 1분에 다시(5번까지). */
+const FIX_0101_DATES_ = ['2026-10-05', '2026-10-06', '2026-10-16', '2026-12-21', '2026-12-22'];
+function fixOnce0101_(ss){
+  const props = PropertiesService.getScriptProperties(), st = props.getProperty('FIX_20270101C') || '0';
+  if(st === 'done' || Number(st) >= 5) return;
+  const w = withWriteLock_(() => {
+    props.setProperty('FIX_20270101C', String(Number(st) + 1));
+    const t = hcRead_(ss, HC_SHEETS_.other), keep = hcOtherDedupe_(t.rows);
+    if(keep.length !== t.rows.length) hcWriteAll_(t, HC_SHEETS_.other, keep);
+    refreshDailyScoresForDates_(ss, FIX_0101_DATES_);
+    props.deleteProperty('HC_COMPARE_DATE'); // 다음 1분 확인 때 hcDaily_가 새 짝짓기로 비교표를 다시 씀
+    props.setProperty('FIX_20270101C', 'done');
+  });
+  if(w.busy) Logger.log('fixOnce0101_: 다른 저장 중 — 다음 1분에 다시');
+}
 function checkInboxTrigger(){
   const t0_ = Date.now();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   processInbox_(ss);
+  try{ fixOnce0101_(ss); }catch(fxErr){ Logger.log('1번 정리 실패: ' + fxErr); } // 2027-01-01c: 한 번 끝나면 속성만 읽고 지나감
   try{ dailyServerBackup_(ss, false); }catch(bkErr){ Logger.log('하루 백업 실패: ' + bkErr); } // 2026-12-04b: 하루 1번(새벽 3시 이후 첫 실행), 실패해도 인박스 처리와 무관
   try{ hcStaleCheck_(ss, Date.now()); }catch(wsErr){ Logger.log('워치 수신 끊김 확인 실패: ' + wsErr); } // 2026-12-21b: 30분에 한 번
   try{ hcDaily_(ss, false); }catch(hcErr){ Logger.log('워치 비교표 갱신 실패: ' + hcErr); } // 2026-12-08a: 하루 1번(서울 4시 이후), 실패해도 인박스 처리와 무관
@@ -4080,10 +4098,26 @@ function hcParseOther_(d, receivedIso, winStart){
       const raw = nums[field], v = info[3] ? info[3](raw) : raw;
       rows.push({date: hcKstDate_(a), type: type, name: info[0], time: hcKstIso_(a), end: b === null ? '' : hcKstIso_(b),
         value: Math.round(v * 100) / 100, unit: info[3] ? info[1] : (info[2] === field ? info[1] : field), detail: JSON.stringify(nums),
-        hcId: id ? String(id) : type + '|' + hcKstIso_(a), source: hcOrigin_(r), receivedAt: receivedIso});
+        hcId: id ? String(id) : hcOtherKey_(type, a, b), source: hcOrigin_(r), receivedAt: receivedIso});
     });
   });
   return rows;
+}
+/** 고유번호 없는 줄의 이름표. 그날 자정에 끝나는 하루 합계(거리)는 시작 시각과 상관없이 날짜당 하나 — 48시간 읽기 창에 잘린 날은 보낼 때마다 시작 시각이 밀려 줄이 계속 쌓였음(2027-01-01c). */
+function hcOtherKey_(type, a, b){
+  const day = hcKstDate_(a) + 'T00:00:00+09:00';
+  return type + '|' + (b !== null && b === hcMs_(day) + 86400000 ? day : hcKstIso_(a));
+}
+/** (순수) 이미 겹쳐 쌓인 하루 합계 줄 → 날짜당 가장 큰 값 한 줄(같으면 자정에 시작한 줄). 고유번호가 있는 줄은 그대로. */
+function hcOtherDedupe_(rows){
+  const best = {}, out = [];
+  rows.forEach(r => {
+    const a = hcMs_(r.time), b = r.end ? hcMs_(r.end) : null;
+    if(a === null || String(r.hcId).indexOf(r.type + '|') !== 0){ out.push(r); return; }
+    const k = hcOtherKey_(r.type, a, b), o = best[k], v = x => hcNum_(x.value) === null ? -1 : hcNum_(x.value);
+    if(!o || v(r) > v(o) || (v(r) === v(o) && hcMs_(r.time) < hcMs_(o.time))) best[k] = Object.assign({}, r, {hcId: k});
+  });
+  return out.concat(Object.keys(best).map(k => best[k]));
 }
 /** 받은 본문 → 시트에 넣을 행들(순수). 하루 걸음은 서울 자정에 시작하는 '하루 합계'만(첫 전송의 잘린 날·시간 단위 설정은 건너뜀).
  *  2026-12-09: 해상도 '전체'(원시 기록)면 앱이 적은 '하루 기록'(자정 시작·23~24시간)만 쓰고 1분 기록은 건너뜀 — 삼성 헬스는 화면 숫자를 하루 기록 1개로 적고,
@@ -4215,7 +4249,8 @@ function hcExistingKind_(w){ // 기존 Workouts 행 → 비교용 종류
 }
 /**
  * 비교표(순수). existingSteps/hcSteps: {날짜: 걸음}, existingW/hcW: 운동 행 배열(날짜·이름·종류·분·km·평균심박), from~to 날짜(포함).
- * 운동 짝: 같은 날짜 + 같은 종류(유산소·근력·골프) 안에서 운동 시간이 가장 가까운 것끼리(기존 시트엔 시작 시각이 없어 시간대 겹침은 못 씀).
+ * 운동 짝: 같은 날짜 + 같은 종류(유산소·근력·골프) 안에서 거리 차 0.15km 이내를 먼저(2027-01-01c — 쉬었다 걸은 걷기는 시간이 크게 달라 엉뚱한 짝이 됨),
+ *  나머지는 운동 시간이 가장 가까운 것끼리(기존 시트엔 시작 시각이 없어 시간대 겹침은 못 씀).
  */
 function hcCompare_(existingSteps, hcSteps, existingW, hcW, from, to, todayStr){
   const dates = []; for(let t = hcMs_(from + 'T00:00:00Z'); t !== null && hcKstDate_(t - HC_KST_MS_) <= to; t += 86400000) dates.push(new Date(t).toISOString().slice(0, 10));
@@ -4236,8 +4271,11 @@ function hcCompare_(existingSteps, hcSteps, existingW, hcW, from, to, todayStr){
   Object.keys(groups).sort().forEach(k => {
     const g = groups[k]; const used = {};
     const pairs = [];
-    g.ex.forEach((e, i) => g.hc.forEach((h, j) => pairs.push([Math.abs((hcNum_(e.durationMin) || 0) - (hcNum_(h.durationMin) || 0)), i, j])));
-    pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+    g.ex.forEach((e, i) => g.hc.forEach((h, j) => {
+      const ka = hcNum_(e.distanceKm), kb = hcNum_(h.distanceKm), km = ka && kb ? Math.abs(ka - kb) : null, near = km !== null && km <= HC_AUTO_KM_GAP_ + 1e-9;
+      pairs.push([near ? km : Math.abs((hcNum_(e.durationMin) || 0) - (hcNum_(h.durationMin) || 0)), i, j, near ? 0 : 1]);
+    }));
+    pairs.sort((x, y) => x[3] - y[3] || x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
     const exUsed = {}, hcUsed = {};
     pairs.forEach(p => { if(exUsed[p[1]] || hcUsed[p[2]]) return; exUsed[p[1]] = true; hcUsed[p[2]] = true; used[p[1]] = p[2]; });
     const d = k.split('|')[0];
@@ -4303,8 +4341,8 @@ function hcKeep_(old, r){ // 새로 받은 행에 비어 있는 계산 칸(구�
   const keep = {};
   ['hrZoneMin', 'adoptedKcal', 'kcalBasis', 'minHR'].forEach(c => { if((r[c] === null || r[c] === undefined || r[c] === '') && old[c] !== '' && old[c] !== undefined) keep[c] = old[c]; });
   // HC_Other의 날짜 합계(고유번호 없음, hcId = 종류|시각): 같은 날 더 작은 값(잘린 날)이 와도 큰 값 유지(2026-12-08e)
-  if(String(r.hcId || '').indexOf('|') !== -1 && r.value !== undefined && hcNum_(old.value) !== null && hcNum_(r.value) !== null && hcNum_(old.value) > hcNum_(r.value)){
-    keep.value = old.value; keep.detail = old.detail; keep.end = old.end;
+  if(String(r.hcId || '').indexOf('|') !== -1 && r.value !== undefined && hcNum_(old.value) !== null && hcNum_(r.value) !== null && hcNum_(old.value) >= hcNum_(r.value)){
+    keep.value = old.value; keep.detail = old.detail; keep.end = old.end; keep.time = old.time;
   }
   // HC_Steps: 이미 앱 하루 기록(삼성 헬스 등) 값이 있는 날에 순위가 낮은 값(해상도 '일일'의 겹친 합계)이 오면 기존 값 유지(2026-12-09)
   if(r.steps !== undefined && r.hcId === undefined && old.source !== undefined && hcStepsRank_(String(old.source)) > hcStepsRank_(String(r.source || ''))){
