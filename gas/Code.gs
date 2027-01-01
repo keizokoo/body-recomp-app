@@ -148,7 +148,8 @@
 // getOrCreateSheet_가 헤더 끝에 자동으로 컬럼을 보강해주므로 별도 마이그레이션 작업 불필요.
 // 기존 행은 이 값이 빈 문자열(=null)이라, 클라이언트 병합 로직은 양쪽 다 값이 있을 때만
 // 타임스탬프를 비교하고 없으면 기존처럼 "서버 값 신뢰"로 안전하게 폴백한다.
-const CODE_VERSION_ = '2027-01-01a'; // [2027-01-01a] 앱에서 지운 식단·인바디·걸음을 점수·월 점검 계산에서 뺌(정희님 결정, 앱 2027-01-01-a와 짝): 시트 줄은 그대로 두고 계산할 때만 거름(readLive_). 이미 지워 둔 날짜는 첫 저장 때 한 번 다시 계산. 점수 공식·시트 구조 변경 없음
+const CODE_VERSION_ = '2027-01-01b'; // [2027-01-01b] 주간 칼로리 목표의 운동 가산에서 보조운동을 뺌(정희님 결정, 앱 kcalWeekTarget_와 같게, 앱 2027-01-01-b와 짝). 가산 공식·기준은 그대로
+// 이전: const CODE_VERSION_ = '2027-01-01a'; // [2027-01-01a] 앱에서 지운 식단·인바디·걸음을 점수·월 점검 계산에서 뺌(정희님 결정, 앱 2027-01-01-a와 짝): 시트 줄은 그대로 두고 계산할 때만 거름(readLive_). 이미 지워 둔 날짜는 첫 저장 때 한 번 다시 계산. 점수 공식·시트 구조 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-31a'; // [2026-12-31a] 버그 총점검(서버, 앱 2026-12-31-d와 짝): 늦게 온 옛 값이 새 값을 덮지 않음, 체중만 잰 날 알림, 인박스 반복 반영·알림, 밀린 점수 날짜, 특수문자 알림, 날짜 확인, 걸음 재전송 시각, 점수·다시 계산 쓰기 잠금, 백업 재시도. 점수 공식·시트 구조 변경 없음
 // 이전: const CODE_VERSION_ = '2026-12-30a'; // [2026-12-30a] 주간 유산소 점수: 12/28 시작 주부터 인정 시간 합 150분 만점(앱 2026-12-30-a와 짝), WeeklyScore에 cardioMin 열
 // 이전: const CODE_VERSION_ = '2026-12-28a'; // [2026-12-28a] 워치 걷기 일시정지: 폰 1분 걸음 기록으로 걸은 시간을 추정해 판정·시간·칼로리에 씀, 3km 이상인데 속도 미달이면 '판정 보류' 텔레그램 1번(앱 2026-12-28-a와 짝)
@@ -1800,10 +1801,10 @@ const WEEKLY_SCORE_START_ = '2026-09-28';                      // 이 주(월요
 const WEEKLY_SCORE_SKIP_ = {'2026-10-12': '장염 회복주 — 점수 산출 안 함(참고값만)'}; // 정희님이 확정한 질병·회복주
 const WS_KCAL_LOW_ = 1900, WS_KCAL_HIGH_ = 2200, WS_KCAL_ZERO_GAP_ = 300; // 단백질 하한은 proteinRuleFor_(weekStart).low (2026-12-21 시작 주부터 140g, 그 전 120g)
 function wsDate_(v){ return String(v || '').slice(0, 10); }
-/** 그 날짜가 속한 주(월~일)의 칼로리 목표: 기본 2,050 + 운동 가산(합계 2,300 초과분×0.6÷7). 운동 칼로리는 Workouts 시트 calories(채택값) 합계 */
+/** 그 날짜가 속한 주(월~일)의 칼로리 목표: 기본 2,050 + 운동 가산(합계 2,300 초과분×0.6÷7). 운동 칼로리는 Workouts 시트 calories(채택값) 합계, 보조운동은 뺌(2027-01-01b, 앱과 같게) */
 function kcalWeekTargetFrom_(allWorkouts, date){
   const start = wsWeekStart_(date), end = dsDateMinus_(start, -6);
-  const eat = allWorkouts.reduce((s, w) => { const d = wsDate_(w.date); return (d >= start && d <= end) ? s + (dsNum_(w.calories) || 0) : s; }, 0);
+  const eat = allWorkouts.reduce((s, w) => { const d = wsDate_(w.date); return (d >= start && d <= end && !dsIsAux_(w)) ? s + (dsNum_(w.calories) || 0) : s; }, 0);
   const add = Math.round(Math.max(0, eat - KCAL_EXTRA_BASE_WEEK_) * KCAL_EXTRA_FACTOR_ / 7);
   const mid = KCAL_TARGET_MID_ + add;
   return {eat: Math.round(eat), add: add, mid: mid, low: mid - KCAL_BAND_HALF_, high: mid + KCAL_BAND_HALF_, weekStart: start};

@@ -835,4 +835,17 @@ add('저장공간이 가득 차 저장 못 하면 ✓를 띄우지 않음', 0, s
   add('서버: 지운 걸음은 월 계산에서 빠짐 / 예전에 지워 둔 날짜도 (시간 초과로 밀려도) 한 번 다시 계산', [1, 0, true, false], [f.rows('Steps').length, live('steps'), had, k.rows('DailyScore').some(r => r.date === d)]);
 }
 
+// ㉖ 주간 칼로리 목표의 운동 가산: 서버도 앱처럼 보조운동을 뺌(Code.gs 2027-01-01b, 정희님 결정)
+{
+  const ws = [{ date: '2027-01-04', name: '골프', part: '유산소', calories: 2000 }, { date: '2027-01-06', name: '하체', part: '하체', calories: '650' }, { date: '2027-01-07', name: '턱걸이', part: ' 보조운동', calories: 700 }, { date: '2027-01-11', name: '다음 주', part: '유산소', calories: 900 }];
+  const pick = k => [k.eat, k.add, k.mid, k.low, k.high];
+  const app = await withApp('index.html', (page) => page.evaluate(ws => { state.workouts = ws; const k = kcalWeekTarget_('2027-01-08'); return [k.eat, k.add, k.mid, k.low, k.high]; }, ws));
+  const g = loadGas('gas/Code.gs'), none = ws.filter(w => !/보조/.test(w.part));
+  const meals = ['2027-01-04', '2027-01-05'].map(date => ({ date, calories: 2250, protein: 150 }));
+  const wk = a => { const r = g.computeWeeklyScore_('2027-01-04', a, meals, '2027-01-12'); return [r.score, r.parts.calories, r.counts.kcalTarget]; };
+  // 손계산: 2,000 + 650 = 2,650 → (2,650 − 2,300) × 0.6 ÷ 7 = 30 → 2,080(1,930~2,230)
+  add('주간 칼로리 목표: 보조운동 700kcal은 가산에서 빠짐(서버)', [2650, 30, 2080, 1930, 2230], pick(g.kcalWeekTargetFrom_(ws, '2027-01-08')));
+  add('주간 칼로리 목표: 앱 = 서버 / 보조운동이 있어도 주간 점수의 칼로리·목표가 없을 때와 같음', [[2650, 30, 2080, 1930, 2230], wk(none)], [app, wk(ws)]);
+}
+
 report(results);
